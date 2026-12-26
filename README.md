@@ -9,7 +9,7 @@ Hệ thống quản lý nhà trọ quy mô vừa và nhỏ (**5–30 phòng**), 
 Dự án được phát triển theo nguyên tắc: **Business Correctness → Architecture Correctness → Database Correctness → Working Software**.
 
 - [x] **Phase 1 — MVP Scope, Business Specification & State Machines** (`docs/business/`)
-- [ ] **Phase 2 — System Architecture & Sensitive Data Decisions** (`docs/architecture/`)
+- [x] **Phase 2 — System Architecture & Sensitive Data Decisions** (`docs/architecture/`)
 - [ ] **Phase 3 — PostgreSQL ERD & Flyway Migrations** (`docs/database/`, `src/main/resources/db/migration/`)
 - [ ] **Phase 4 — Walking Skeleton & Vertical Slice Development**
   - Milestone 0: Docker Compose (`PostgreSQL` + `MinIO`), Spring Boot Foundation, GitHub Actions CI
