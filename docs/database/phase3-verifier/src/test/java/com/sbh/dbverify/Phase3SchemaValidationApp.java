@@ -272,6 +272,12 @@ public class Phase3SchemaValidationApp {
     static class HandoverAttachmentId implements java.io.Serializable {
         UUID handoverId;
         UUID imageId;
+        @Override public boolean equals(Object o) {
+            return (this == o) || (o instanceof HandoverAttachmentId x
+                    && java.util.Objects.equals(handoverId, x.handoverId)
+                    && java.util.Objects.equals(imageId, x.imageId));
+        }
+        @Override public int hashCode() { return java.util.Objects.hash(handoverId, imageId); }
     }
 
     @Entity @Table(name = "meter_installations")
@@ -492,6 +498,12 @@ public class Phase3SchemaValidationApp {
     static class DisputeAttachmentId implements java.io.Serializable {
         UUID disputeId;
         UUID imageId;
+        @Override public boolean equals(Object o) {
+            return (this == o) || (o instanceof DisputeAttachmentId x
+                    && java.util.Objects.equals(disputeId, x.disputeId)
+                    && java.util.Objects.equals(imageId, x.imageId));
+        }
+        @Override public int hashCode() { return java.util.Objects.hash(disputeId, imageId); }
     }
 
     @Entity @Table(name = "invoice_adjustments")
