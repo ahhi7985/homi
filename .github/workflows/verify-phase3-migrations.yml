@@ -13,7 +13,7 @@ on:
 
 jobs:
   flyway-postgres16-validation:
-    name: Flyway 12.4.0 & PostgreSQL 16 Constraint Suite
+    name: Flyway 12.4.0, Hibernate 7.4.15 Validate & 33-Scenario Testcontainers Suite
     runs-on: ubuntu-latest
 
     services:
@@ -40,9 +40,15 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+          cache: 'maven'
 
-      - name: Run Flyway 12.4.0 Migrate & Validate against Fresh PostgreSQL 16
+      - name: Pre-create sbh_app Runtime Role & Run Flyway 12.4.0 Migrate/Validate on Service Postgres 16
+        env:
+          PGPASSWORD: sbh_ci_ephemeral_pw
         run: |
+          psql -h localhost -U sbh_migrator -d sbh_verify -v ON_ERROR_STOP=1 -c \
+            "CREATE ROLE sbh_app LOGIN PASSWORD 'sbh_app_ci_pw' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;"
+
           cat << 'EOF' > /tmp/flyway-verify-pom.xml
           <project xmlns="http://maven.apache.org/POM/4.0.0"
                    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
@@ -84,8 +90,13 @@ jobs:
           EOF
           mvn -B -f /tmp/flyway-verify-pom.xml flyway:migrate flyway:validate flyway:info
 
-      - name: Execute PostgreSQL 16 Constraint & Trigger Verification Tests
+      - name: Execute SQL Smoke Verification on Service PostgreSQL 16
         env:
           PGPASSWORD: sbh_ci_ephemeral_pw
         run: |
           psql -h localhost -U sbh_migrator -d sbh_verify -v ON_ERROR_STOP=1 -f docs/database/verify_v1_constraints.sql
+
+      - name: Execute 33-Scenario Testcontainers + Concurrency + Hibernate ddl-auto=validate Suite
+        working-directory: docs/database/phase3-verifier
+        run: |
+          mvn -B test

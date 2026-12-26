@@ -1,67 +1,67 @@
-# 04 — Flyway Migration, Privileges & Seed Data Guide
+# 04 — Flyway 12.4.0 Migration Policy, Least-Privilege Roles & 33-Scenario Test Guide
 
-Tài liệu này quy định quy trình quản lý phiên bản Database bằng **Flyway `12.4.0`**, phân tách quyền tài khoản PostgreSQL, chiến lược dữ liệu mẫu (Seed Data) và bộ kịch bản kiểm chứng Migration cho **Smart Boarding House**.
+Tài liệu này quy định chính sách phiên bản hóa **Flyway `12.4.0`**, mô hình đặc quyền tối thiểu của role runtime **`sbh_app`**, cấu hình **Hibernate `7.4.15.Final` `ddl-auto=validate`** và hướng dẫn chạy bộ **33 kịch bản kiểm thử tích hợp & đồng thời trên PostgreSQL 16 (Testcontainers)**.
 
 ---
 
-## 1. Quy tắc Sắt về Quản lý Schema bằng Flyway (Mục 3.3)
+## 1. Chính sách Phiên bản Hóa Flyway (Mục 20)
 
-1. **Flyway là Nguồn Sự thật Duy nhất của Schema:**
-   * Cấu hình Spring Boot bắt buộc đặt cứng ở mọi profile (`dev`, `test`, `prod`):
+1. **Kiểm tra Lịch sử Trước Khi Cập nhật `V1__init_schema.sql`:**
+   * Bản thảo `V1__init_schema.sql` trước đó chỉ mới chạy trên container CI dùng một lần (`ephemeral container`) thuộc nhánh `phase-3/database-and-flyway` (PR #23 chưa merge vào `main` và chưa triển khai lên bất kỳ môi trường lưu trữ dùng chung nào). Do đó, việc hợp nhất toàn bộ hiệu chỉnh P0/P1/P2 trực tiếp vào `V1__init_schema.sql` trước khi đóng Gate 3 là hoàn toàn chuẩn xác và giữ sạch lịch sử khởi tạo.
+   * **Quy tắc sau khi duyệt Gate 3 & merge vào `main`:** `V1__init_schema.sql` trở thành bất biến vĩnh viễn. Mọi thay đổi schema ở Phase 4 bắt buộc tạo file tăng dần `V2__...sql`, `V3__...sql` (tuyệt đối không sửa file migration đã merge để bảo toàn Flyway checksum).
+2. **Cấm `ddl-auto=update`:**
+   * Mọi cấu hình Spring Boot (`application.yml` ở `dev`, `test`, `prod`) bắt buộc đặt:
      ```yaml
      spring:
        jpa:
+         open-in-view: false
          hibernate:
            ddl-auto: validate
        flyway:
          enabled: true
          locations: classpath:db/migration
      ```
-   * **Cấm tuyệt đối** sử dụng `ddl-auto: update`, `create`, hoặc `create-drop`.
-2. **Quy ước Đặt tên & Bất biến Migration:**
-   * Đặt tại `src/main/resources/db/migration/V{version}__{snake_case_description}.sql` (ví dụ: `V1__init_schema.sql`).
-   * Một khi một phiên bản migration đã được merge vào `main`, **tuyệt đối không sửa lại nội dung file đó** (sẽ làm vỡ Flyway checksum); mọi thay đổi về sau phải viết thành file `V2__...`, `V3__...` mới theo nguyên tắc tiến lên (Forward-only, Non-destructive).
 
 ---
 
-## 2. Phân tách Quyền Tài khoản PostgreSQL (`Least-Privilege DB Roles` — `BR-37`)
+## 2. Phân tách Quyền Tài khoản PostgreSQL (`sbh_migrator` vs `sbh_app` — Mục 15)
 
-Trong môi trường triển khai chuẩn, sử dụng hai vai trò PostgreSQL tách biệt:
-1. **`sbh_migrator` (Schema Owner — chỉ chạy lúc khởi động Flyway):** Có quyền `CREATE`, `ALTER` bảng, index, trigger trong schema `public`.
-2. **`sbh_app_runtime` (Tài khoản kết nối HikariCP của ứng dụng Spring Boot):**
-   * Được cấp `SELECT, INSERT, UPDATE, DELETE` trên các bảng vận hành thông thường.
-   * **Bị thu hồi quyền sửa/xóa trên các bảng sổ cái & nhật ký kiểm toán:**
-     ```sql
-     REVOKE UPDATE, DELETE, TRUNCATE ON TABLE
-         audit_logs,
-         credit_ledger,
-         deposit_transactions,
-         incoming_payment_events,
-         maintenance_status_events
-     FROM sbh_app_runtime;
-     ```
-   * *(Ngoài phân quyền Role, `V1__init_schema.sql` còn cài sẵn Trigger `fn_prevent_append_only_mutation()` ở tầng bảng để ngay cả trong môi trường Dev/Test dùng chung 1 tài khoản DB thì mọi lệnh `UPDATE`/`DELETE` trái phép trên 5 bảng này vẫn bị chặn đứng 100% — kiểm chứng `AT-18`).*
+1. **`sbh_migrator` (DDL Migration Owner):** Chạy Flyway khi khởi động để tạo extension `btree_gist`, bảng, index, hàm và trigger; là chủ sở hữu (`OWNER`) của các bảng nên `sbh_app` không bao giờ có quyền `DROP` hoặc `ALTER` bảng/trigger.
+2. **`sbh_app` (Application Runtime HikariCP Role):**
+   * Được khởi tạo với `NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS`.
+   * Trong Mục 12 của `V1__init_schema.sql`, hệ thống tự động thu hồi quyền sửa/xóa ở cấp độ PostgreSQL Engine:
+     * **`REVOKE UPDATE, DELETE, TRUNCATE`** trên 7 bảng sổ cái & nhật ký append-only: `audit_logs`, `credit_ledger_entries`, `deposit_transactions`, `payment_allocations`, `payment_allocation_reversals`, `maintenance_work_logs`, `maintenance_cost_settlements`.
+     * **`REVOKE DELETE, TRUNCATE`** trên 5 bảng chứng cứ gốc & giao dịch tài chính: `incoming_payment_events`, `payment_transactions`, `payment_disbursements`, `image_metadata`, `maintenance_requests`.
+     * **`REVOKE TRUNCATE`** trên toàn bộ 43 bảng trong schema `public`.
 
 ---
 
-## 3. Chiến lược Dữ liệu Khởi tạo & Cô lập Demo (Seed Data Strategy)
+## 3. Hướng dẫn Thực thi Bộ Kiểm thử 33 Kịch bản (`Testcontainers + Concurrency + Hibernate Validate`)
 
-* **Không trộn dữ liệu Demo vào `V1__init_schema.sql`:** `V1__init_schema.sql` chỉ định nghĩa cấu trúc bảng, ràng buộc và hàm Trigger thuần khiết để môi trường Production khởi tạo hoàn toàn sạch sẽ.
-* **Tách biệt Dữ liệu Mẫu 1-Click Recruiter Demo (`M6` — `BR-38`):**
-  * Dữ liệu khu trọ mẫu (`is_demo = true`, gồm tài khoản Landlord Demo, Tenant Demo, biểu giá điện 5 bậc *Thông tư 60/2025/TT-BCT* mẫu, lịch sử thay đồng hồ, hóa đơn mẫu và sự cố bảo trì mẫu) chỉ được nạp thông qua `DemoDatasetInitializer` thuộc module `com.sbh.demo` khi bật cờ `sbh.demo.enabled=true` (hoặc thư mục migration phụ `classpath:db/seed-demo` chỉ kích hoạt ở profile `dev`/`demo`).
+Toàn bộ bộ kiểm thử tự động nằm tại `docs/database/phase3-verifier/` (sử dụng đúng **Java 21 + Spring Boot `4.1.3` BOM + Hibernate `7.4.15.Final` + Flyway `12.4.0` + Testcontainers `2.0.5` + `postgres:16-alpine`**):
 
----
+```bash
+cd docs/database/phase3-verifier
+mvn -B test
+```
 
-## 4. Hướng dẫn Kiểm chứng Migration & Bộ Test Ràng buộc (`Validation Suite`)
-
-### 4.1. Kiểm chứng Tự động Trên PostgreSQL 16 Thực (Local Docker & GitHub Actions CI)
-Mỗi khi thay đổi thư mục `src/main/resources/db/migration/` hoặc `docs/database/`, workflow kiểm chứng chạy tuần tự 3 bước trên một container **`postgres:16-alpine`** trắng mới tinh:
-1. Chạy `flyway -url=jdbc:postgresql://localhost:5432/sbh_test migrate` xác nhận `V1__init_schema.sql` thực thi thành công `0` lỗi cú pháp.
-2. Chạy `flyway validate` xác nhận checksum và lịch sử `flyway_schema_history`.
-3. Chạy kịch bản kiểm thử ràng buộc SQL (`docs/database/verify_v1_constraints.sql`) kiểm tra cả **Luồng Dương (Positive Valid Inserts)** lẫn **Luồng Âm (Negative Constraint Rejection Tests)**:
-   * Chấp nhận **2 phân đoạn `MeterInstallation` khác nhau trong cùng 1 phòng và cùng 1 kỳ `YYYY-MM`** (`BR-12`, Mục 3.2).
-   * Từ chối gắn `Meter` của Khu trọ A vào `Room` của Khu trọ B (**Composite FK** `BR-08`).
-   * Từ chối 2 hợp đồng `ACTIVE` chồng lấn ngày trên cùng 1 phòng (**GiST Exclusion** `BR-01`).
-   * Từ chối `UPDATE` hoặc `DELETE` trên bảng `audit_logs` và `credit_ledger` (**Append-Only Trigger** `BR-30`, `BR-37`).
-   * Từ chối sửa `original_gross_total` hoặc `DELETE` hóa đơn đã `ISSUED` (**Immutability Trigger** `BR-25`).
-   * Từ chối phiếu bảo trì `ROOM` thiếu `room_id` hoặc `COMMON_AREA` lại truyền `room_id` (`MR-02`).
+### Danh sách 33 Kịch bản Được Kiểm chứng Thực tế (`Phase3DatabaseGate33IntegrationTests`)
+* **S01:** Chặn nối chéo dữ liệu xuyên 2 Landlord bằng Composite FK (`fk_contracts_ta_landlord_demo`).
+* **S02:** Chặn lắp `Meter` của Khu trọ B vào `Room` của Khu trọ A (`fk_mi_meter_bh_landlord_type`).
+* **S03 & S04:** Chặn lắp trùng 1 đồng hồ vật lý ở 2 phòng đè thời gian (`ex_mi_physical_meter_time`) và chặn 2 đồng hồ cùng loại đè thời gian trên 1 phòng (`ex_mi_room_type_time`).
+* **S05:** Thay đồng hồ giữa tháng (`1000 -> 1600 = 600 kWh` + `0 -> 150 = 150 kWh` = `750 kWh`) dùng nguồn sự thật duy nhất trên `meter_installations` + `meter_readings`.
+* **S06:** Đồng hồ cũ hỏng cháy màn hình (`UNREADABLE` bắt buộc `final_reading IS NULL` + ảnh sự cố + lý do; chặn hành vi bịa số đo).
+* **S07:** Nhiều đợt bàn giao (`MOVE_OUT` sáng 10:00, `MOVE_IN` chiều 14:00) trong cùng 1 tháng dương lịch với các bản ghi `HANDOVER_CUTOFF (APPROVED)` riêng biệt.
+* **S08:** Chặn duyệt trùng 2 chỉ số `PERIODIC_MONTHLY (APPROVED)` cho cùng `(meter_installation_id, billing_period)`.
+* **S09 & S10:** Chặn chồng lấn chiếm hữu vật lý thực tế `[actual_move_in_at, actual_move_out_at)` và kiểm chứng chia tiền phòng theo ngày dương lịch thực tế gộp ngày đầu/cuối tại `Asia/Ho_Chi_Minh`.
+* **S11:** Kiểm chứng Trigger 2 chiều (`rooms <-> contracts` lúc `COMMIT`): cấm để `Room = AVAILABLE` khi còn chiếm hữu vật lý và cấm kích hoạt `Contract = ACTIVE` mà quên chuyển `Room -> OCCUPIED`.
+* **S12 – S15:** Hóa đơn `DRAFT` cho phép `NULL` snapshot; khóa bất biến `ISSUED` `invoices`, `invoice_lines` và chứng từ `POSTED` `invoice_adjustments`.
+* **S16 – S18:** Hạch toán chuẩn `CREDIT_NOTE` sau khi đã trả đủ (sinh `500.000 VND` Credit), `CREDIT_NOTE` sau khi trả một phần (chặn sinh Credit ảo, còn nợ `1.000.000 VND`), và `DEBIT_NOTE` độc lập trên hóa đơn đã `PAID` (giữ nguyên hóa đơn gốc `PAID`).
+* **S19 – S20:** **Kiểm thử đa luồng thực tế (`CountDownLatch` 2 threads song song)** khóa dòng cha chống phân bổ vượt tiền giao dịch (`PaymentAllocation`) và chặn hoàn tác vượt số tiền phân bổ gốc (`PaymentAllocationReversal`).
+* **S21 – S23:** Chống trùng sự kiện SePay v2, chống trùng sự kiện Casso V3, và phát hiện cùng 1 mã giao dịch ngân hàng `FT...` báo về từ cả 2 cổng để đưa vào `MANUAL_REVIEW` (chặn tự động cộng tiền 2 lần).
+* **S24 – S26:** **Kiểm thử đa luồng thực tế (`CountDownLatch` 2 threads song song)** chống tiêu trùng số dư `CreditLedger`; cơ chế giữ chỗ `reserved_credit_balance` chống hoàn tiền trùng qua `payment_disbursements`; và kiểm chứng khấu trừ hư hỏng/hoàn cọc `DepositTransaction`.
+* **S27:** Chống thu trùng 2 lần chi phí sửa chữa (`MaintenanceCostSettlement`: đã trừ cọc `250k` trên chi phí `400k` thì không thể xuất tiếp `Debit Note` `400k`).
+* **S28:** Chặn phân bổ giao dịch `Demo` vào hóa đơn `Production` bằng Composite FK có chiều `is_demo` và `chk_ptx_demo_firewall`.
+* **S29:** Chặn job dọn ảnh mồ côi thu hồi ảnh đang `UPLOADING` còn hạn lease hoặc xóa ảnh bằng chứng đã `COMMITTED`.
+* **S30 – S31:** Kiểm chứng Trigger append-only trên `audit_logs` và mở kết nối JDBC trực tiếp bằng tài khoản runtime **`sbh_app`** xác nhận `NOSUPERUSER`, `NOBYPASSRLS` và lỗi `permission denied` khi gọi `UPDATE` / `DELETE` / `TRUNCATE` trên sổ cái.
+* **S32 – S33:** Kiểm chứng Flyway `12.4.0` migrate sạch từ đầu đủ **43 bảng** trên PostgreSQL 16 và **Hibernate `7.4.15.Final` `ddl-auto=validate`** khởi động thành công 100%.

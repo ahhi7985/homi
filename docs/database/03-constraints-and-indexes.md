@@ -1,52 +1,123 @@
-# 03 — PostgreSQL 16 Constraints, Multi-Tenancy Keys & Index Strategy
+# 03 — PostgreSQL 16 Constraints, Multi-Tenancy Keys, Triggers & Index Matrices
 
-Tài liệu này phân tách rạch ròi 5 tầng bảo vệ dữ liệu theo đúng bản chất kỹ thuật của **PostgreSQL 16** (Mục 3.2), tránh tuyệt đối lỗi thiết kế dùng `UNIQUE` quá đơn giản làm hỏng luồng thay đồng hồ hoặc gán sai `CHECK` cho phép tính tổng xuyên dòng.
-
----
-
-## 1. Phân định 5 Tầng Bảo vệ Toàn vẹn Dữ liệu (Mục 3.2)
-
-| Phân loại Kiểm chứng | Khả năng Vật lý của PostgreSQL | Cơ chế Áp dụng Chính xác trong Smart Boarding House |
-| :--- | :--- | :--- |
-| **1. Single-Row Validation** | `CHECK` constraint chỉ đọc được các cột trên **cùng một dòng hiện tại**. | • `amount >= 0`, `calendar_days_in_month BETWEEN 28 AND 31`.<br>• `original_gross_total + posted_debit_notes - posted_credit_notes >= 0`.<br>• `allocated_total <= amount` (trên dòng cha đã khóa).<br>• `(location_type = 'ROOM' AND room_id IS NOT NULL) OR (location_type = 'COMMON_AREA' AND room_id IS NULL)` (`MR-02`).<br>• `tx_type <> 'DEDUCTION_DAMAGE' OR evidence_image_id IS NOT NULL` (`BR-31`). |
-| **2. Database Uniqueness & Interval Exclusion** | `UNIQUE`, `Partial Unique Index` (`WHERE ...`) và `GiST Exclusion` (`btree_gist`) kiểm tra xuyên dòng trong **cùng một bảng**. | • Cấm dùng `UNIQUE(room_id, meter_type, billing_period)`!<br>• Dùng `Partial Unique Index` trên `(meter_installation_id, billing_period, reading_type) WHERE status = 'APPROVED'` (`BR-13`).<br>• `GiST Exclusion` chặn chồng lấn ngày hợp đồng `ACTIVE` (`BR-01`), chồng lấn nhiệm kỳ lắp đồng hồ (`BR-09`) và chồng lấn ngày hiệu lực biểu giá (`BR-22`). |
-| **3. Cross-Table Multi-Tenant Ownership** | **Composite Foreign Keys** (`FOREIGN KEY (a, scope) REFERENCES parent(id, scope)`). | • Chặn gắn `Meter` của Khu trọ A vào `Room` của Khu trọ B trên `meter_installations` (`BR-08`).<br>• Chặn tạo `Contract`, `Dispute` hoặc `MaintenanceRequest` nối chéo dữ liệu giữa hai `LANDLORD` khác nhau (`BR-36`, `MR-01`). |
-| **4. Immutability & Append-Only Triggers** | PL/pgSQL `BEFORE UPDATE OR DELETE` Triggers + phân quyền DB Role. | • Chặn mọi lệnh `UPDATE` / `DELETE` trên 5 bảng sổ cái: `audit_logs`, `credit_ledger`, `deposit_transactions`, `incoming_payment_events`, `maintenance_status_events`.<br>• Chặn `DELETE` và chặn sửa `original_gross_total` / `calculation_snapshot` trên `invoices` đã rời `DRAFT` (`BR-24`, `BR-25`).<br>• Chặn sửa/xóa `maintenance_requests` đã `CLOSED` / `REJECTED` / `CANCELLED` (`MR-12`). |
-| **5. Cross-Row Aggregate & Transactional Consistency** | Không thể làm bằng `CHECK` đơn lẻ xuyên bảng. | • Khóa dòng cha `SELECT ... FOR UPDATE` theo thứ tự chuẩn (`MasterUtilityBill`, `MeterInstallation`, `PaymentTransaction`, `Invoice`, `TenantAccount`) trong `@Transactional` rồi mới truy vấn dòng trước hoặc cộng dồn cột tổng hợp (`BR-11`, `BR-23`, `BR-28`, `BR-30`). |
+Tài liệu này cung cấp đầy đủ các ma trận kỹ thuật của `V1__init_schema.sql`: **Composite Foreign Key Matrix**, **Unique & Partial Unique Index Matrix**, **GiST Exclusion Matrix**, **CHECK Constraint Matrix**, **Trigger Inventory**, **Index & Performance Strategy** và **Ma trận Truy vết 50 Quy tắc (`BR-01..38` & `MR-01..12`)**.
 
 ---
 
-## 2. Danh mục Partial Unique Indexes & GiST Exclusion Constraints Trọng tâm
+## 1. Ma trận Khóa Ngoại Tổ hợp Đa Thuê Bao & Cô lập Demo (`Composite Foreign Key Matrix` — Mục 11 & 12)
 
-### 2.1. Tại sao Cấm Dùng `UNIQUE(room_id, meter_type, billing_period)`?
-Khi phòng `P101` thay đồng hồ điện hỏng ngày `15/04`, kỳ `2027-04` có **2 lượt lắp đặt hợp lệ** (`INST-1` chốt cuối `1.600 kWh` và `INST-2` chốt kỳ `150 kWh`). Thiết kế chuẩn gồm 3 ràng buộc phối hợp:
-1. `uq_active_install_room_type`: `UNIQUE (room_id, meter_type) WHERE status = 'ACTIVE'` trên `meter_installations` (`BR-08`).
-2. `uq_active_install_meter`: `UNIQUE (meter_id) WHERE status = 'ACTIVE'` trên `meter_installations` (`BR-09`).
-3. `ex_meter_install_room_time` & `ex_meter_install_meter_time`: `EXCLUDE USING gist (room_id WITH =, meter_type WITH =, tstzrange(installed_at, removed_at, '[)') WITH &&)` chặn hai đồng hồ cùng loại hoạt động đè giờ nhau trên một phòng.
-4. `uq_approved_reading_install_cycle`: `UNIQUE (meter_installation_id, billing_period, reading_type) WHERE status = 'APPROVED'` trên `meter_readings` (`BR-13`).
+Mọi khóa ngoại tổ hợp dưới đây đều tham chiếu tới khóa `UNIQUE` bao gồm `landlord_id`, `boarding_house_id`, `tenant_account_id` và `is_demo`, chặn đứng hoàn toàn việc nối chéo dữ liệu giữa hai Chủ trọ hoặc trộn dữ liệu `Demo` vào `Production` ngay ở tầng PostgreSQL Engine:
 
-### 2.2. Hợp đồng, Biểu giá & Đối soát Thanh toán
-* **`uq_active_contract_per_room` & `ex_active_contract_daterange` (`BR-01`):**
-  * `CREATE UNIQUE INDEX uq_active_contract_per_room ON contracts (room_id) WHERE status = 'ACTIVE';`
-  * `EXCLUDE USING gist (room_id WITH =, daterange(start_date, effective_end_date, '[]') WITH &&) WHERE (status = 'ACTIVE')`
-* **`uq_primary_occupant_per_contract`:** `UNIQUE (contract_id) WHERE occupant_role = 'PRIMARY_BILLING'` trên `contract_occupants`.
-* **`ex_tariff_effective_daterange` (`BR-22`):** `EXCLUDE USING gist (boarding_house_id WITH =, utility_type WITH =, daterange(effective_from, effective_to, '[]') WITH &&)` trên `utility_tariffs` đảm bảo tại một ngày bất kỳ chỉ có đúng 01 biểu giá hiệu lực cho mỗi khu trọ.
-* **`uq_payment_tx_provider_acct_ext` (`BR-27`):** `UNIQUE (provider, destination_bank_account, external_tx_id)` trên `payment_transactions` và `UNIQUE (provider, provider_event_id)` trên `incoming_payment_events`.
+| Child Table | Constraint Name | Child Columns | Referenced Parent (`UNIQUE` Target) | Isolation Guaranteed |
+| :--- | :--- | :--- | :--- | :--- |
+| `landlords` | `fk_landlords_user_demo` | `(user_id, is_demo)` | `users(id, is_demo)` | Demo user <-> Demo landlord |
+| `boarding_houses` | `fk_bh_landlord_demo` | `(landlord_id, is_demo)` | `landlords(id, is_demo)` | Landlord + Demo scope |
+| `rooms` | `fk_rooms_bh_landlord_demo` | `(boarding_house_id, landlord_id, is_demo)` | `boarding_houses(id, landlord_id, is_demo)` | Room <-> House <-> Landlord + Demo |
+| `meters` | `fk_meters_bh_landlord_demo` | `(boarding_house_id, landlord_id, is_demo)` | `boarding_houses(id, landlord_id, is_demo)` | Meter <-> House <-> Landlord + Demo |
+| `image_metadata` | `fk_image_landlord_demo` | `(landlord_id, is_demo)` | `landlords(id, is_demo)` | Media <-> Landlord + Demo |
+| `image_metadata` | `fk_image_parent_original_same_landlord` | `(parent_original_image_id, landlord_id)` | `image_metadata(id, landlord_id)` | Derived ROI <-> Same Landlord Original |
+| `tenants` | `fk_tenants_landlord_demo` | `(landlord_id, is_demo)` | `landlords(id, is_demo)` | Tenant <-> Landlord + Demo |
+| `tenant_accounts` | `fk_ta_tenant_landlord_demo` | `(primary_tenant_id, landlord_id, is_demo)` | `tenants(id, landlord_id, is_demo)` | Account <-> Tenant <-> Landlord + Demo |
+| `contracts` | `fk_contracts_room_bh_landlord_demo` | `(room_id, boarding_house_id, landlord_id, is_demo)` | `rooms(id, boarding_house_id, landlord_id, is_demo)` | Contract <-> Room <-> House + Demo |
+| `contracts` | `fk_contracts_ta_landlord_demo` | `(tenant_account_id, landlord_id, is_demo)` | `tenant_accounts(id, landlord_id, is_demo)` | Contract <-> TenantAccount + Demo |
+| `contract_occupants` | `fk_co_contract_landlord` & `fk_co_tenant_landlord` | `(contract_id, landlord_id)`, `(tenant_id, landlord_id)` | `contracts`, `tenants` | Occupants belong to same Landlord |
+| `handovers` | `fk_handover_contract_room_bh_landlord` | `(contract_id, room_id, boarding_house_id, landlord_id)` | `contracts(id, room_id, boarding_house_id, landlord_id)` | Handover matches Contract & Room |
+| `meter_installations` | `fk_mi_room_bh_landlord` & `fk_mi_meter_bh_landlord_type` | `(room_id, boarding_house_id, landlord_id)`, `(meter_id, boarding_house_id, landlord_id, meter_type)` | `rooms`, `meters` | Blocks cross-house meter & type mismatch |
+| `meter_readings` | `fk_mr_mi_room_bh_landlord` & `fk_mr_handover_room_bh_landlord` | `(meter_installation_id, room_id, boarding_house_id, landlord_id)`, `(handover_id, room_id, boarding_house_id, landlord_id)` | `meter_installations`, `handovers` | Reading matches Installation, Room & Handover |
+| `invoices` | `fk_invoices_contract_room_ta_landlord_demo` | `(contract_id, room_id, tenant_account_id, landlord_id, is_demo)` | `contracts(id, room_id, tenant_account_id, landlord_id, is_demo)` | Invoice matches Contract, Room, Account & Demo |
+| `invoice_adjustments` | `fk_adj_orig_inv_ta_landlord_demo` | `(original_invoice_id, tenant_account_id, landlord_id, is_demo)` | `invoices(id, tenant_account_id, landlord_id, is_demo)` | CN/DN matches Invoice, Account & Demo |
+| `payment_transactions` | `fk_ptx_lba_landlord_demo` & `fk_ptx_event_landlord_demo` | `(landlord_bank_account_id, landlord_id, is_demo)`, `(source_event_id, landlord_id, is_demo)` | `landlord_bank_accounts`, `incoming_payment_events` | Inbound Tx matches Bank Account, Event & Demo |
+| `payment_allocations` | `fk_pa_ptx_landlord_demo`, `fk_pa_invoice_ta_landlord_demo`, `fk_pa_debit_adj_ta_landlord_demo` | `(payment_transaction_id, landlord_id, is_demo)`, `(invoice_id, tenant_account_id, landlord_id, is_demo)`, `(invoice_adjustment_id, tenant_account_id, landlord_id, is_demo, target_adjustment_type)` | `payment_transactions`, `invoices`, `invoice_adjustments` | Blocks cross-landlord, cross-environment (`Demo <-> Prod`), and `CREDIT_NOTE` allocations |
+| `credit_ledger_entries` | `fk_cle_ta_landlord_demo`, `fk_cle_invoice_ta_landlord_demo`, `fk_cle_disbursement_landlord_demo` | `(tenant_account_id, landlord_id, is_demo)`, `(related_invoice_id, tenant_account_id, landlord_id, is_demo)`, `(disbursement_id, landlord_id, is_demo)` | `tenant_accounts`, `invoices`, `payment_disbursements` | Credit strictly bound to TenantAccount + Demo |
+| `maintenance_requests` | `fk_mrq_room_bh_landlord_demo`, `fk_mrq_contract_bh_landlord`, `fk_mrq_tenant_landlord_demo` | `(room_id, boarding_house_id, landlord_id, is_demo)`, `(contract_id, boarding_house_id, landlord_id)`, `(tenant_id, landlord_id, is_demo)` | `rooms`, `contracts`, `tenants` | Maintenance isolated by House, Landlord & Demo |
+| `maintenance_cost_settlements` | `fk_mcs_cost_landlord`, `fk_mcs_deposit_tx_landlord`, `fk_mcs_debit_adj_landlord` | `(maintenance_cost_id, landlord_id)`, `(deposit_transaction_id, landlord_id)`, `(invoice_adjustment_id, landlord_id)` | `maintenance_costs`, `deposit_transactions`, `invoice_adjustments` | Settlement bound to same Landlord |
+| *All Attachment FKs* | `fk_*_image_landlord` | `(image_id, landlord_id)` | `image_metadata(id, landlord_id)` | Prevents attaching another Landlord's photo |
 
 ---
 
-## 3. Chiến lược Đánh Chỉ mục Truy vấn & Hàng đợi Nền (Supporting Index Strategy)
+## 2. Ma trận Unique, Partial Unique Indexes & GiST Exclusion Constraints
 
-Để tối ưu hiệu năng mà không tạo Index thừa làm chậm lệnh `INSERT`:
+### 2.1. Partial Unique Indexes Trọng tâm
+| Index Name | Table | Indexed Columns | Predicate (`WHERE`) | Business Purpose |
+| :--- | :--- | :--- | :--- | :--- |
+| `uq_tenants_landlord_user` | `tenants` | `(landlord_id, user_id)` | `user_id IS NOT NULL` | 1 login user maps to at most 1 tenant profile per landlord. |
+| `uq_active_contract_per_room` | `contracts` | `(room_id)` | `status = 'ACTIVE'` | At most 1 `ACTIVE` contract per room (`BR-01`). |
+| `uq_primary_occupant_per_contract` | `contract_occupants` | `(contract_id)` | `occupant_role = 'PRIMARY_BILLING'` | Exactly 1 primary billing occupant record per contract. |
+| `uq_mi_active_room_type` | `meter_installations` | `(room_id, meter_type)` | `status = 'ACTIVE'` | Max 1 active electricity & 1 active water meter per room (`BR-08`). |
+| `uq_mi_active_physical_meter` | `meter_installations` | `(meter_id)` | `status = 'ACTIVE'` | 1 physical meter active in at most 1 room (`BR-09`). |
+| `uq_mr_approved_periodic` | `meter_readings` | `(meter_installation_id, billing_period)` | `status = 'APPROVED' AND reading_type = 'PERIODIC_MONTHLY'` | Prevents duplicate monthly readings while allowing mid-month meter replacement (`BR-12`, `BR-13`). |
+| `uq_mr_approved_handover` | `meter_readings` | `(handover_id, meter_installation_id)` | `status = 'APPROVED' AND reading_type = 'HANDOVER_CUTOFF'` | Supports multiple move-out/move-in handovers within the same calendar month! |
+| `uq_inv_monthly_cycle_active` | `invoices` | `(contract_id, billing_period)` | `invoice_type = 'MONTHLY_CYCLE' AND invoice_status IN ('DRAFT','ISSUED')` | 1 active monthly cycle bill per contract & period. |
+| `uq_inv_move_out_final_active` | `invoices` | `(contract_id, move_out_handover_id)` | `invoice_type = 'MOVE_OUT_FINAL' AND invoice_status IN ('DRAFT','ISSUED')` | 1 final settlement bill per move-out handover without blocking monthly bills. |
+| `uq_inv_manual_supplement_source` | `invoices` | `(landlord_id, supplement_source_ref)` | `invoice_type = 'MANUAL_SUPPLEMENT' AND invoice_status <> 'VOIDED'` | Allows multiple distinct authorized supplemental bills with idempotent source refs. |
+| `uq_cle_one_refund_per_disbursement` | `credit_ledger_entries` | `(disbursement_id)` | `disbursement_id IS NOT NULL AND entry_type = 'CREDIT_REFUND'` | Prevents double-debiting a credit refund payout (`P0-4.3`). |
 
-1. **Index Hàng đợi Worker `FOR UPDATE SKIP LOCKED` (Partial Indexes siêu gọn):**
-   * `idx_ai_outbox_claimable`: `ON ai_processing_outbox (next_run_at, lease_expires_at) WHERE status IN ('PENDING', 'PROCESSING')` — chỉ đánh index các job chưa xong, giữ kích thước index gần như bằng `0` sau khi xử lý xong!
-   * `idx_notif_outbox_claimable`: `ON notification_outbox (priority, next_run_at, lease_expires_at) WHERE status IN ('PENDING', 'PROCESSING')`.
-   * `idx_orphan_media_cleanup`: `ON image_metadata (upload_lease_expires_at) WHERE storage_status = 'UPLOADING'`.
-2. **Index Phát hiện Giao dịch Trùng Xuyên Cổng (`BR-27`):**
-   * `idx_payment_tx_cross_provider_ref`: `ON payment_transactions (destination_bank_account, bank_transaction_reference) WHERE bank_transaction_reference IS NOT NULL` — phục vụ kiểm tra trùng mã `FT...` giữa SePay và Casso V3 trong `< 1ms`.
-3. **Index Truy vấn Nghiệp vụ Thường xuyên & Trạng thái Suy dẫn (`BR-33`, `MR-04`):**
-   * `idx_invoices_overdue_scan`: `ON invoices (due_date, contract_id) WHERE invoice_status = 'ISSUED' AND payment_status IN ('UNPAID', 'PARTIALLY_PAID')` — tăng tốc tính trạng thái suy dẫn `OVERDUE` và Job nhắc tiền hàng sáng.
-   * `idx_contracts_expiry_scan`: `ON contracts (effective_end_date, boarding_house_id) WHERE status = 'ACTIVE'`.
-   * `idx_maint_emergency_dashboard`: `ON maintenance_requests (landlord_id, assessed_priority, reported_at DESC) WHERE status NOT IN ('CLOSED', 'REJECTED', 'CANCELLED')` — phục vụ ghim Banner Đỏ sự cố `EMERGENCY` tức thì trên Dashboard Chủ trọ.
-   * `idx_audit_logs_entity_lookup`: `ON audit_logs (landlord_id, entity_type, entity_id, created_at DESC)` và `ON audit_logs (correlation_id)`.
+### 2.2. GiST Exclusion Constraints (`btree_gist`)
+| Constraint Name | Table | Exclusion Expression | Exact Interval Semantics |
+| :--- | :--- | :--- | :--- |
+| `ex_contracts_physical_possession` | `contracts` | `room_id WITH =, tstzrange(actual_move_in_at, COALESCE(actual_move_out_at, 'infinity'), '[)') WITH && WHERE (actual_move_in_at IS NOT NULL)` | Half-open `[in, out)`: outgoing handover at `10:00` and incoming handover at `14:00` on the same day never collide, while any unreturned room (`actual_move_out_at IS NULL`, even if contract `ENDED`) blocks new occupancy! |
+| `ex_mi_room_type_time` | `meter_installations` | `room_id WITH =, meter_type WITH =, tstzrange(installed_at, COALESCE(removed_at, 'infinity'), '[)') WITH &&` | Half-open `[installed_at, removed_at)`: old meter removed at `10:00:00` and new meter installed at `10:00:00` transition seamlessly without overlap. |
+| `ex_mi_physical_meter_time` | `meter_installations` | `meter_id WITH =, tstzrange(installed_at, COALESCE(removed_at, 'infinity'), '[)') WITH &&` | Prevents 1 physical meter from overlapping across different rooms in history. |
+| `ex_tariff_effective_daterange` | `utility_tariffs` | `boarding_house_id WITH =, utility_type WITH =, daterange(effective_from, COALESCE(effective_to, 'infinity'), '[)') WITH &&` | Guarantees unambiguous tariff lookup for any billing date. |
+
+---
+
+## 3. Danh mục CHECK Constraints & Triggers (`CHECK & Trigger Inventory`)
+
+### 3.1. Các Nhóm `CHECK` Constraint Cốt lõi
+1. **Ngày mùng 1 đầu tháng cho `billing_period DATE`:** `billing_period = DATE_TRUNC('month', billing_period)::date` trên `meter_readings`, `invoices`, `master_utility_bills`.
+2. **Xử lý đồng hồ cũ hỏng không đọc được (`chk_mi_active_vs_closed_state`):** `READABLE` bắt buộc `final_reading >= initial_reading`; `UNREADABLE` bắt buộc `final_reading IS NULL` + ảnh sự cố + lý do (cấm bịa số đo).
+3. **Phương trình Kế toán Hóa đơn & Điều chỉnh (`chk_inv_accounting_equations`, `chk_inv_payment_status_sync`, `chk_adj_type_settlement_rules`):**
+   * `AdjustedInvoiceObligation = original_gross_total - posted_credit_notes >= 0`.
+   * `excess_credited_total <= GREATEST((cash_allocated + credit_applied) - (original_gross_total - posted_credit_notes), 0)` — chặn đứng lỗi sinh Credit ảo khi hóa đơn mới trả một phần!
+   * `DEBIT_NOTE` kiểm soát `debit_cash_allocated + debit_credit_applied <= difference_amount` và đồng bộ `debit_payment_status`.
+4. **Phân bổ thanh toán dương & XOR đích (`chk_pa_positive_only`, `chk_pa_xor_receivable_target`):** `allocated_amount > 0` và chỉ trỏ vào `invoice_id` HOẶC `invoice_adjustment_id` loại `DEBIT_NOTE`.
+5. **Chống thu trùng chi phí sửa chữa (`chk_mc_amounts_and_cap`, `chk_mcs_xor_target`):** `settled_tenant_amount <= approved_tenant_amount <= amount` và mỗi dòng kết chuyển chỉ đi vào `DepositTransaction` HOẶC `DEBIT_NOTE`.
+6. **Bức tường lửa Demo & Phong bì mã hóa AES-256-GCM (`chk_ptx_demo_firewall`, `chk_tenants_aes_gcm_envelope`):** Cấm trộn `DEMO_SANDBOX` với `is_demo = FALSE`; ép `OCTET_LENGTH(national_id_iv) = 12`, `national_id_key_version >= 1`, `AES-256-GCM`.
+
+### 3.2. Danh mục 10 Nhóm Triggers Bảo vệ Toàn vẹn
+| Trigger Function | Attached Table(s) | Timing | Enforcement Responsibility |
+| :--- | :--- | :--- | :--- |
+| `fn_prevent_append_only_mutation` | `audit_logs`, `credit_ledger_entries`, `deposit_transactions`, `payment_allocations`, `payment_allocation_reversals`, `maintenance_work_logs`, `maintenance_cost_settlements` | `BEFORE UPDATE OR DELETE` | Chặn tuyệt đối mọi sửa/xóa trên **7 bảng sổ cái & nhật ký append-only** (`ERRCODE 55000`). |
+| `fn_guard_allocation_reversal_cap` | `payment_allocation_reversals` | `BEFORE INSERT` | Khóa đọc dòng `payment_allocations` gốc và chặn tổng hoàn tác vượt quá `allocated_amount` ban đầu. |
+| `fn_protect_incoming_payment_events` | `incoming_payment_events` | `BEFORE UPDATE OR DELETE` | Cấm xóa sự kiện cổng thanh toán và khóa bất biến `raw_payload_json`, `payload_sha256`, `provider_event_id`. |
+| `fn_protect_completed_disbursements` | `payment_disbursements` | `BEFORE UPDATE OR DELETE` | Cấm xóa phiếu chi và khóa bất biến sau khi phiếu chi hoàn tiền đã `SUCCEEDED`. |
+| `fn_protect_issued_invoices` | `invoices` | `BEFORE UPDATE OR DELETE` | Cấm xóa hóa đơn khác `DRAFT`, khóa bất biến `original_gross_total` & `financial_snapshot_json`, cấm chuyển hóa đơn đã thu tiền sang `VOIDED`/`SUPERSEDED`. |
+| `fn_protect_issued_invoice_lines` | `invoice_lines` | `BEFORE INSERT OR UPDATE OR DELETE` | Cấm thêm/sửa/xóa dòng chi tiết của hóa đơn đã rời `DRAFT`. |
+| `fn_protect_posted_invoice_adjustments` | `invoice_adjustments` | `BEFORE UPDATE OR DELETE` | Khóa bất biến chứng từ `POSTED` (không cho sửa số tiền hay hủy; chỉ cho phép cập nhật tiến độ thu tiền của `DEBIT_NOTE`). |
+| `fn_verify_allocation_target_posted` | `payment_allocations` | `BEFORE INSERT` | Đảm bảo chỉ phân bổ tiền vào `Invoice` đã `ISSUED` hoặc `DEBIT_NOTE` đã `POSTED`. |
+| `fn_protect_committed_images` | `image_metadata` | `BEFORE INSERT OR UPDATE OR DELETE` | Bắt buộc ảnh phái sinh trỏ về ảnh `ORIGINAL`; chặn job dọn rác thu hồi ảnh `UPLOADING` còn hạn lease; khóa bất biến ảnh `COMMITTED`. |
+| `fn_verify_room_contract_bidirectional_state` | `rooms` **VÀ** `contracts` | `AFTER INSERT OR UPDATE` (`DEFERRABLE INITIALLY DEFERRED`) | **Kiểm tra 2 chiều lúc COMMIT:** Có chiếm hữu vật lý chưa bàn giao trả phòng (`actual_move_in_at IS NOT NULL AND actual_move_out_at IS NULL`) `<=>` `rooms.status = 'OCCUPIED'`. |
+
+---
+
+## 4. Chiến lược Chỉ mục & Chi phí Ghi (`Index & Performance Strategy` — Mục 17)
+
+1. **Ma trận Chỉ mục Truy vấn Đã Tối ưu:**
+   * `idx_rooms_bh_status` (`boarding_house_id, status`) — lọc danh sách phòng theo khu trọ.
+   * `idx_contracts_room_status`, `idx_contracts_ta_status`, `idx_contracts_expiry_scan` — truy vấn hợp đồng theo phòng, tài khoản khách và quét sắp hết hạn (`EXPIRING_SOON`).
+   * `idx_mi_room_status`, `idx_mi_meter_status` — tìm đồng hồ đang gắn tại phòng.
+   * `idx_mr_install_submitted` (`meter_installation_id, submitted_at DESC`) & `idx_mr_handover_install` — lấy chỉ số mới nhất và chỉ số bàn giao.
+   * `idx_vao_claimable` & `idx_notif_outbox_claimable` — **Partial Index** chỉ đánh các dòng `WHERE status IN ('PENDING', 'PROCESSING')`, giúp worker `FOR UPDATE SKIP LOCKED` quét trong `< 1ms` với kích thước index gần bằng `0`.
+   * `idx_tariffs_bh_type_effective` — tra biểu giá hiệu lực theo khu trọ & ngày.
+   * `idx_invoices_ta_period` & `idx_invoices_overdue_scan` — lịch sử hóa đơn của khách và quét hóa đơn quá hạn (`OVERDUE`).
+   * `idx_ptx_bank_status`, `idx_ptx_cross_provider_ref`, `idx_ipe_provider_status` — đối soát thu tiền & phát hiện trùng mã tham chiếu ngân hàng xuyên cổng SePay/Casso.
+   * `idx_pa_ptx`, `idx_pa_invoice`, `idx_pa_adjustment`, `idx_par_original_alloc` — truy vết phân bổ & hoàn tác thanh toán.
+   * `idx_cle_ta_created` & `idx_pd_status_ta` — sao kê sổ cái Credit và hàng đợi hoàn tiền ra.
+   * `idx_maint_bh_status_prio` — ghim sự cố `EMERGENCY`/`URGENT` lên Dashboard Chủ trọ.
+   * `idx_notifications_user_unread` & `idx_image_parent_original`.
+2. **Kiểm soát Chi phí Ghi (`Write Amplification Control`):**
+   * Mỗi B-Tree/GiST index bổ sung tiêu tốn thêm I/O cập nhật trang index và chi phí WAL khi `INSERT`/`UPDATE` (và ngăn tối ưu hóa PostgreSQL HOT — *Heap-Only Tuple* update nếu cột được đánh index bị sửa thường xuyên). Do đó, schema loại bỏ các index đơn lẻ bị trùng tiền tố với `UNIQUE` tổ hợp có sẵn và dùng **Partial Indexes** cho mọi hàng đợi trạng thái ngắn hạn (`Outbox`, `UPLOADING` media, `OVERDUE` invoices).
+
+---
+
+## 5. Ma trận Truy vết Toàn diện 50 Quy tắc (`BR-01..38` & `MR-01..12` -> Database Objects & Tests)
+
+| Rule Group | Tables & Constraints Enforcing Rule | Verified By Gate-3 Test |
+| :--- | :--- | :---: |
+| **`BR-01..BR-07`** *(Room, Contract, Handover, Renewal)* | `rooms`, `contracts` (`uq_active_contract_per_room`, `ex_contracts_physical_possession`, `previous_contract_id UNIQUE`), `handovers`, `fn_verify_room_contract_bidirectional_state` | `S07`, `S09`, `S10`, `S11` |
+| **`BR-08..BR-16`** *(Meter, Installation, Replacement, Unreadable, OCR Outbox)* | `meters` (`chk_meters_physical_status`), `meter_installations` (`fk_mi_meter_bh_landlord_type`, `ex_mi_room_type_time`, `ex_mi_physical_meter_time`, `chk_mi_active_vs_closed_state`), `meter_readings` (`uq_mr_approved_periodic`, `uq_mr_approved_handover`, `chk_mr_approved_monotonic`), `vision_ai_outbox` | `S02`–`S08` |
+| **`BR-17..BR-25`** *(Calendar Proration, EVN Quota & Master Cap, Snapshot, Invoice Immutability)* | `contract_occupants` (`chk_occupant_quota_evidence`), `utility_tariffs` (`ex_tariff_effective_daterange`), `master_utility_bills` (`chk_mub_amounts`), `invoices` (`chk_inv_issued_snapshot`, `fn_protect_issued_invoices`), `invoice_lines` (`fn_protect_issued_invoice_lines`) | `S10`, `S12`–`S14` |
+| **`BR-26..BR-32`, `BR-35`** *(Payment Ingestion, Allocations, Reversals, Credit, Deposit, Disbursements, CN/DN)* | `incoming_payment_events`, `payment_transactions`, `tenant_payment_reports`, `payment_allocations` (`chk_pa_xor_receivable_target`), `payment_allocation_reversals` (`fn_guard_allocation_reversal_cap`), `invoice_adjustments` (`fn_protect_posted_invoice_adjustments`), `credit_ledger_entries`, `deposit_transactions`, `payment_disbursements` | `S15`–`S26` |
+| **`BR-33..BR-34`, `BR-36..BR-38`** *(Derived States, Disputes, Multi-Tenancy, AES-GCM PDPL, AuditLog, Demo Firewall)* | `disputes`, `tenants` (`chk_tenants_aes_gcm_envelope`), `image_metadata` (`fn_protect_committed_images`), `audit_logs` (`fn_prevent_append_only_mutation` + `sbh_app` `REVOKE`), all `*_demo` Composite FKs | `S01`, `S28`–`S33` |
+| **`MR-01..MR-12`** *(Maintenance Lifecycle, Common Area, Operational Costs & No Double-Collection Settlement)* | `maintenance_requests` (`chk_mrq_location_room`, `fn_protect_terminal_maintenance_requests`), `maintenance_work_logs`, `maintenance_costs` (`chk_mc_amounts_and_cap`), `maintenance_cost_settlements` (`chk_mcs_xor_target`), `maintenance_attachments` | `S27` + Smoke Suite |

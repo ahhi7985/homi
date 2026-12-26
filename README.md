@@ -62,9 +62,10 @@ Dự án được phát triển theo nguyên tắc: **Business Correctness → A
 
 | Tài liệu / Script | Mô tả |
 | :--- | :--- |
-| [`docs/database/01-erd.md`](docs/database/01-erd.md) | Chuẩn hóa thực thể 3NF, Sơ đồ `erDiagram` đầy đủ, phân quyền ghi bảng & bảo toàn lịch sử. |
-| [`docs/database/02-data-dictionary.md`](docs/database/02-data-dictionary.md) | Từ điển dữ liệu chi tiết (PK, FK, Composite FK, kiểu `NUMERIC` tiền tệ, Nullability). |
-| [`docs/database/03-constraints-and-indexes.md`](docs/database/03-constraints-and-indexes.md) | Đặc tả Partial Unique Index, GiST Exclusion, Trigger bất biến & Chiến lược đánh Index. |
-| [`docs/database/04-migration-guide.md`](docs/database/04-migration-guide.md) | Quy tắc Flyway `12.4.0` (`ddl-auto=validate`), Least-Privilege DB Roles & Seed Data. |
-| [`src/main/resources/db/migration/V1__init_schema.sql`](src/main/resources/db/migration/V1__init_schema.sql) | Script khởi tạo toàn bộ lược đồ PostgreSQL 16 chuẩn hóa & Triggers bảo vệ sổ cái. |
-| [`docs/database/verify_v1_constraints.sql`](docs/database/verify_v1_constraints.sql) | Bộ 8 bài kiểm thử SQL tự động kiểm chứng ràng buộc & Triggers trên PostgreSQL 16 thực. |
+| [`docs/database/01-erd.md`](docs/database/01-erd.md) | Ma trận sở hữu 11 modules (**43 bảng vật lý**), Sơ đồ `erDiagram`, giải quyết Single-Source-of-Truth & Controlled Denormalization. |
+| [`docs/database/02-data-dictionary.md`](docs/database/02-data-dictionary.md) | Từ điển dữ liệu đầy đủ cho 43 bảng (PK, Composite Multi-Tenant & Demo FKs, `NUMERIC`, `billing_period DATE`, AES-256-GCM). |
+| [`docs/database/03-constraints-and-indexes.md`](docs/database/03-constraints-and-indexes.md) | Ma trận Composite FK, Partial Unique Index, GiST Exclusion (`[)`), 10 nhóm Triggers, Index Strategy & Truy vết `BR-01..38` / `MR-01..12`. |
+| [`docs/database/04-migration-guide.md`](docs/database/04-migration-guide.md) | Chính sách Flyway `12.4.0`, `Hibernate 7.4.15.Final` (`ddl-auto=validate`), Least-Privilege `sbh_app` Role & Hướng dẫn chạy 33 bài test. |
+| [`src/main/resources/db/migration/V1__init_schema.sql`](src/main/resources/db/migration/V1__init_schema.sql) | Script DDL khởi tạo toàn bộ 43 bảng PostgreSQL 16, Triggers bất biến sổ cái/hóa đơn & phân quyền `sbh_app`. |
+| [`docs/database/phase3-verifier/`](docs/database/phase3-verifier/) | Bộ **33 kịch bản kiểm thử tích hợp & đa luồng (`CountDownLatch`)** chạy thực tế với Testcontainers PostgreSQL 16 + Hibernate `ddl-auto=validate`. |
+| [`docs/database/verify_v1_constraints.sql`](docs/database/verify_v1_constraints.sql) | Kịch bản SQL Smoke Verification kiểm đếm đúng 43 bảng & chèn luồng cốt lõi trên PostgreSQL 16. |
