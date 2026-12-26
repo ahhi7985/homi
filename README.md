@@ -10,7 +10,7 @@ Dự án được phát triển theo nguyên tắc: **Business Correctness → A
 
 - [x] **Phase 1 — MVP Scope, Business Specification & State Machines** (`docs/business/`)
 - [x] **Phase 2 — System Architecture & Sensitive Data Decisions** (`docs/architecture/`)
-- [ ] **Phase 3 — PostgreSQL ERD & Flyway Migrations** (`docs/database/`, `src/main/resources/db/migration/`)
+- [x] **Phase 3 — PostgreSQL ERD & Flyway Migrations** (`docs/database/`, `src/main/resources/db/migration/`)
 - [ ] **Phase 4 — Walking Skeleton & Vertical Slice Development**
   - Milestone 0: Docker Compose (`PostgreSQL` + `MinIO`), Spring Boot Foundation, GitHub Actions CI
   - Milestone 1: Authentication, Multi-tenancy, Boarding House, Room & Contract Lifecycle
@@ -55,3 +55,16 @@ Dự án được phát triển theo nguyên tắc: **Business Correctness → A
 | [`docs/architecture/06-deployment-design.md`](docs/architecture/06-deployment-design.md) | PII Log Redaction, `RFC 7807`, Đối soát đêm chỉ đọc, Deployment, Quyết định Mở & Phase 2 Approval Gate. |
 | [`docs/architecture/07-sequence-diagrams.md`](docs/architecture/07-sequence-diagrams.md) | Trọn bộ 12 Sequence Diagrams cho toàn bộ luồng nghiệp vụ & bất đồng bộ. |
 | [`docs/architecture/08-maintenance-architecture.md`](docs/architecture/08-maintenance-architecture.md) | Kiến trúc Bounded Context `com.sbh.maintenance`, 8 Sequence Diagrams bảo trì, cảnh báo điện `EMERGENCY` & Prerequisites cho Phase 3 DB. |
+
+---
+
+## Cấu trúc Tài liệu Cơ sở Dữ liệu & Flyway (Phase 3)
+
+| Tài liệu / Script | Mô tả |
+| :--- | :--- |
+| [`docs/database/01-erd.md`](docs/database/01-erd.md) | Chuẩn hóa thực thể 3NF, Sơ đồ `erDiagram` đầy đủ, phân quyền ghi bảng & bảo toàn lịch sử. |
+| [`docs/database/02-data-dictionary.md`](docs/database/02-data-dictionary.md) | Từ điển dữ liệu chi tiết (PK, FK, Composite FK, kiểu `NUMERIC` tiền tệ, Nullability). |
+| [`docs/database/03-constraints-and-indexes.md`](docs/database/03-constraints-and-indexes.md) | Đặc tả Partial Unique Index, GiST Exclusion, Trigger bất biến & Chiến lược đánh Index. |
+| [`docs/database/04-migration-guide.md`](docs/database/04-migration-guide.md) | Quy tắc Flyway `12.4.0` (`ddl-auto=validate`), Least-Privilege DB Roles & Seed Data. |
+| [`src/main/resources/db/migration/V1__init_schema.sql`](src/main/resources/db/migration/V1__init_schema.sql) | Script khởi tạo toàn bộ lược đồ PostgreSQL 16 chuẩn hóa & Triggers bảo vệ sổ cái. |
+| [`docs/database/verify_v1_constraints.sql`](docs/database/verify_v1_constraints.sql) | Bộ 8 bài kiểm thử SQL tự động kiểm chứng ràng buộc & Triggers trên PostgreSQL 16 thực. |

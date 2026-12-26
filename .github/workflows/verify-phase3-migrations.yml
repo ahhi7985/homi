@@ -1,0 +1,91 @@
+name: Verify Phase 3 PostgreSQL & Flyway Migrations
+
+on:
+  pull_request:
+    paths:
+      - 'src/main/resources/db/migration/**'
+      - 'docs/database/**'
+      - '.github/workflows/verify-phase3-migrations.yml'
+  push:
+    branches:
+      - main
+      - 'phase-3/**'
+
+jobs:
+  flyway-postgres16-validation:
+    name: Flyway 12.4.0 & PostgreSQL 16 Constraint Suite
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: sbh_verify
+          POSTGRES_USER: sbh_migrator
+          POSTGRES_PASSWORD: sbh_ci_ephemeral_pw
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U sbh_migrator -d sbh_verify"
+          --health-interval=5s
+          --health-timeout=3s
+          --health-retries=10
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 21 LTS (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Run Flyway 12.4.0 Migrate & Validate against Fresh PostgreSQL 16
+        run: |
+          cat << 'EOF' > /tmp/flyway-verify-pom.xml
+          <project xmlns="http://maven.apache.org/POM/4.0.0"
+                   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                   xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+            <modelVersion>4.0.0</modelVersion>
+            <groupId>com.sbh</groupId>
+            <artifactId>flyway-schema-verifier</artifactId>
+            <version>1.0.0</version>
+            <build>
+              <plugins>
+                <plugin>
+                  <groupId>org.flywaydb</groupId>
+                  <artifactId>flyway-maven-plugin</artifactId>
+                  <version>12.4.0</version>
+                  <dependencies>
+                    <dependency>
+                      <groupId>org.flywaydb</groupId>
+                      <artifactId>flyway-database-postgresql</artifactId>
+                      <version>12.4.0</version>
+                    </dependency>
+                    <dependency>
+                      <groupId>org.postgresql</groupId>
+                      <artifactId>postgresql</artifactId>
+                      <version>42.7.5</version>
+                    </dependency>
+                  </dependencies>
+                  <configuration>
+                    <url>jdbc:postgresql://localhost:5432/sbh_verify</url>
+                    <user>sbh_migrator</user>
+                    <password>sbh_ci_ephemeral_pw</password>
+                    <locations>
+                      <location>filesystem:${user.dir}/src/main/resources/db/migration</location>
+                    </locations>
+                  </configuration>
+                </plugin>
+              </plugins>
+            </build>
+          </project>
+          EOF
+          mvn -B -f /tmp/flyway-verify-pom.xml flyway:migrate flyway:validate flyway:info
+
+      - name: Execute PostgreSQL 16 Constraint & Trigger Verification Tests
+        env:
+          PGPASSWORD: sbh_ci_ephemeral_pw
+        run: |
+          psql -h localhost -U sbh_migrator -d sbh_verify -v ON_ERROR_STOP=1 -f docs/database/verify_v1_constraints.sql
