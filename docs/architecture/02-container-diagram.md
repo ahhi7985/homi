@@ -15,11 +15,11 @@ flowchart TB
     subgraph AppNetwork["Private Application & Data Network (Docker Compose / Cloud VPC)"]
         subgraph SpringProcess["Spring Boot 4.1.3 Modular Monolith Process (Java 21 Virtual Threads)"]
             RestAPI["REST API & Provider Webhook Endpoints (Spring MVC + Spring Security 7)"]
-            BgWorkers["Internal Background Workers (1. Vision AI Outbox Worker | 2. Bank Transaction Polling Worker | 3. 24h Orphan Storage & Nightly Ledger Verifier)"]
+            BgWorkers["Internal Background Workers (1. Vision AI Outbox Worker | 2. Bank Transaction Polling Worker | 3. Emergency & Reminder Notification Outbox Worker | 4. 24h Orphan Storage & Nightly Ledger Verifier)"]
         end
 
-        PG[("PostgreSQL 16 (Domain Tables, Ledgers, Snapshots, AI Outbox, Raw Payment Events)")]
-        S3Store[("MinIO (Dev) / S3 (Prod) Private Bucket (Immutable Original Evidence Photos)")]
+        PG[("PostgreSQL 16 (Domain Tables, Maintenance Logs, Ledgers, Snapshots, AI & Notification Outboxes, Raw Payment Events)")]
+        S3Store[("MinIO (Dev) / S3 (Prod) Private Bucket (Immutable Original Meter, Maintenance & Financial Evidence)")]
     end
 
     subgraph ExternalProviders["External Third-Party Providers"]
