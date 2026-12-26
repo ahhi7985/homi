@@ -35,8 +35,8 @@ Dự án được phát triển theo nguyên tắc: **Business Correctness → A
 
 ## Công nghệ Cốt lõi (Pinned Stack — Phase 2 Final)
 
-* **Backend:** Java 21 LTS, Spring Boot `4.1.3` (OSS support to 07/2027), Spring Modulith `2.1.1`, Spring Security 7 (`NimbusJwt`), Hibernate 7 (`ddl-auto=validate`), Flyway `11.x`, ArchUnit `1.3.0`
-* **Database & Storage:** PostgreSQL 16 (Transactional Ledgers, Snapshots & Outbox), MinIO (Dev) / S3-compatible Private Object Storage via AWS SDK for Java v2 (`2.29.x`)
+* **Backend:** Java 21 LTS, Spring Boot `4.1.3` BOM (`Spring Framework 7.0.11`, `Spring Security 7.1.3`, `Hibernate 7.4.15.Final` với `ddl-auto=validate`, `Flyway 12.4.0`, `Testcontainers 2.0.5`), Spring Modulith `2.1.3`, ArchUnit `1.5.1`
+* **Database & Storage:** PostgreSQL 16 (Transactional Ledgers, Snapshots & Lease-Protected Outbox), MinIO (Dev) / S3-compatible Private Object Storage via AWS SDK for Java v2 BOM (`2.61.7`)
 * **Frontend:** React + TypeScript, Advisory HTML5 Canvas Blur & Glare Helper
 * **CI/CD & Runtime:** Docker Compose, Testcontainers, GitHub Actions
 

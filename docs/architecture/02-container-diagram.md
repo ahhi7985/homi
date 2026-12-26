@@ -24,7 +24,7 @@ flowchart TB
 
     subgraph ExternalProviders["External Third-Party Providers"]
         VisionService["Vision AI API (EXIF-Stripped Image -> Digits & Confidence)"]
-        BankAggregator["SePay / Casso Service (Webhooks & /v2/transactions History API)"]
+        BankAggregator["SePay API v2 & Casso Flow Open API V3 (Webhooks & /flow/v3/transactions Polling)"]
     end
 
     SPA -->|"HTTPS JSON & Multipart Upload (Bearer JWT / HttpOnly Refresh)"| RestAPI

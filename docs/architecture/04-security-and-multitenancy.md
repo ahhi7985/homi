@@ -1,75 +1,57 @@
-# 04 — Multi-Tenancy, Identity Separation & Vietnamese Personal Data Protection
+# 04 — JWT Hardening, Multi-Tenancy & Vietnamese Personal Data Protection
 
-Tài liệu này đặc tả **Kiến trúc Tách biệt Định danh `Tenant` – `User` – `TenantAccount` & Cô lập Đa thuê bao (`P1-04` — Deliverable 7)** cùng **Kiến trúc Bảo vệ Dữ liệu Cá nhân theo Pháp luật Việt Nam (`P1-06` — Deliverable 14)**.
-
----
-
-## 1. Phân tách `Tenant` vs `User` vs `TenantAccount` (`P1-04`)
-
-Hệ thống tách bạch hoàn toàn 3 khái niệm để phản ánh đúng thực tế một phòng trọ có nhiều người ở cùng (ví dụ 3 sinh viên ở ghép, chỉ 1 người đại diện ký hợp đồng và chịu trách nhiệm thanh toán, 2 người còn lại có thể chưa hoặc không tạo tài khoản đăng nhập):
-
-```mermaid
-flowchart LR
-    User["User (Tai khoan dang nhap & xac thuc JWT - Optional cho nguoi thue)"]
-    Tenant["Tenant (Ho so con nguoi thuc te do Landlord quan ly - Name, Phone, CCCD, Residency)"]
-    Landlord["User (ROLE_LANDLORD)"]
-    TenantAccount["TenantAccount (Quan he tai chinh: Landlord + Primary Tenant -> UNIQUE)"]
-    CreditLedger["CreditLedger (So cai so du co thuoc ve TenantAccount)"]
-    Contract["Contract (primary_tenant_account_id)"]
-    Occupant["ContractOccupant (contract_id, tenant_id, role: PRIMARY_BILLING | CO_OCCUPANT)"]
-
-    Tenant -->|"0..1 optional user_id"| User
-    Landlord -->|"1..N"| Tenant
-    Landlord -->|"1..N"| TenantAccount
-    Tenant -->|"Primary Tenant"| TenantAccount
-    TenantAccount -->|"1..N"| CreditLedger
-    TenantAccount -->|"1..N"| Contract
-    Contract -->|"1..N"| Occupant
-    Tenant -->|"1..N"| Occupant
-```
-
-### Quy tắc Định danh & Quyền Riêng tư Tài chính (`BR-29`, `BR-36`)
-1. **`Tenant` (Hồ sơ cá nhân thực tế):** Lưu thông tin nhân thân và tình trạng đăng ký cư trú phục vụ hợp đồng thuê và kê khai định mức điện (*Thông tư 60/2025/TT-BCT*). Một người ở cùng (`CO_OCCUPANT`) tồn tại đầy đủ dưới dạng bản ghi `Tenant` và `ContractOccupant` **mà không bắt buộc phải có bản ghi `User` đăng nhập**.
-2. **`User` (Danh tính đăng nhập):** Chỉ quản lý thông tin xác thực (`login_identifier`, `password_hash`, `system_role`, `is_demo`). Khi người thuê được cấp hoặc kích hoạt tài khoản web để tự chụp đồng hồ/xem hóa đơn, `Tenant.user_id` được liên kết với `User.id`.
-3. **`TenantAccount` (Tài khoản Công nợ & Credit):** Được định danh duy nhất bởi cặp **`(landlord_id, primary_tenant_id)`** — hoàn toàn **không phụ thuộc vào việc `Tenant` đó đã có `User` login hay chưa**. Toàn bộ số dư `CreditLedger` gắn với `TenantAccount` của người thuê chính chịu trách nhiệm thanh toán (`PRIMARY_BILLING`).
-4. **Ranh giới bảo mật giữa những người ở cùng:** Người ở cùng (`CO_OCCUPANT`), kể cả khi được cấp tài khoản xem thông tin phòng, **tuyệt đối không được phép truy cập số dư `CreditLedger`, lịch sử giao dịch ngân hàng cá nhân hoặc tiền đặt cọc của người thuê chính** nếu không có phân quyền tường minh (`BR-36`).
+Tài liệu này quy định **Mô hình Bảo mật Ứng dụng & Cứng hóa JWT / Refresh Cookie (Mục 11 — Required Document 14)**, **Kiến trúc Multi-Tenancy & Phân tách `Tenant` – `User` – `TenantAccount` (Required Document 10)**, và **Kiến trúc Tuân thủ Pháp luật Bảo vệ Dữ liệu Cá nhân Cập nhật 2026 (Mục 10 — Required Document 13)**.
 
 ---
 
-## 2. Cây Sở hữu Multi-Tenancy & 3 Lớp Cưỡng chế (Deliverable 7)
+## 1. Cứng hóa Xác thực JWT, Refresh Token & Bảo vệ CSRF (Mục 11 — Required Document 14)
 
-### 2.1. Cây Sở hữu Chuẩn hóa (Không gắn mù quáng `boarding_house_id`)
-* **Cấp Chủ trọ (`landlord_id`):** `BoardingHouse`, `Tenant`, `TenantAccount` (`CreditLedger`), `LandlordBankAccount`, `IncomingPaymentEvent`, `PaymentTransaction` (cho phép hứng giao dịch ngân hàng `UNMATCHED` trước khi xác định được khu trọ/phòng), `ImageMetadata`, `AuditLog`.
-* **Cấp Cơ sở Nhà trọ (`boarding_house_id`):** `Room`, `Meter`, `UtilityTariff`, `MasterUtilityBill`.
-* **Cấp Kế thừa qua Quan hệ Chuẩn hóa:**
-  * `MeterInstallation` kế thừa từ `Room` & `Meter` → `MeterReading` & `AiProcessingOutbox` kế thừa từ `MeterInstallation`.
-  * `Contract` nối `Room` & `TenantAccount` → `ContractOccupant`, `Handover`, `DepositTransaction`, `Invoice` (`InvoiceLine`, `InvoiceAdjustment`, `TenantPaymentReport`) kế thừa từ `Contract`.
-  * `PaymentAllocation` nối `PaymentTransaction` & `Invoice`; `Dispute` nối `TenantAccount` & `Invoice` / `MeterReading`.
-
-### 2.2. Ba Lớp Chốt chặn Cô lập Dữ liệu (`BR-36`, `BR-38`)
-1. **Backend Authorization & Scoped Queries:** Frontend không bao giờ là hàng rào bảo mật. Mọi truy vấn ở Service đều lọc theo `landlord_id` (với `LANDLORD`) hoặc ánh xạ `User.id -> Tenant.id -> TenantAccount.id` (với `TENANT`). Dùng `UUID` cho mọi ID công khai và trả `404 Not Found` đồng nhất khi truy cập tài nguyên chéo thuê bao.
-2. **PostgreSQL Composite Foreign Keys:**
-   * `Room` và `Meter` khai báo `UNIQUE (id, boarding_house_id)`; `MeterInstallation` tham chiếu khóa ngoại tổ hợp tới cả hai → chặn cứng 100% lỗi gắn đồng hồ Khu trọ A vào phòng Khu trọ B.
-   * `BoardingHouse` và `TenantAccount` khai báo `UNIQUE (id, landlord_id)` → chặn cứng lỗi tạo `Contract` hoặc `PaymentAllocation` nối chéo giữa hai Chủ trọ khác nhau.
-3. **Demo Firewall:** JWT chứa cờ `is_demo`; kiểm tra kép trên cả Principal và Khu trọ đích, ngăn tuyệt đối trình giả lập thanh toán Demo tác động vào hóa đơn thật (`BR-38`).
+| Thành phần Bảo mật | Thiết kế Cưỡng chế Chi tiết (`ARCH-10`) |
+| :--- | :--- |
+| **1. Băm mật khẩu (`Password Hashing`)** | Sử dụng `BCryptPasswordEncoder` với hệ số chi phí `strength = 12`; cấm lưu mật khẩu rõ hoặc băm yếu (`MD5`/`SHA1`). |
+| **2. Giới hạn tần suất đăng nhập (`Login Rate Limiting`)** | Áp dụng bộ giới hạn trượt theo cả `IP` lẫn `login_identifier` (tối đa `5` lần sai liên tiếp trong `15 phút` → khóa tạm thời 15 phút và ghi log cảnh báo bảo mật) để chống vét cạn mật khẩu. |
+| **3. `Access Token (JWT)` & Xoay khóa ký (`Signing Key Rotation`)** | Thời hạn sống ngắn **`15 phút`**. Header JWT bắt buộc gắn `kid` (Key Identifier); `NimbusJwtDecoder` nạp tập khóa xác minh hiện hành + khóa phiên bản liền trước (`Active + Previous Key Ring` từ cấu hình môi trường), cho phép **xoay khóa ký định kỳ hoặc khẩn cấp không gây văng phiên đột ngột**. |
+| **4. `Refresh Token` & Băm khi lưu trữ (`Hashing at Rest`)** | Thời hạn **`7 ngày`** (`30 phút` cho tài khoản Demo). Sinh ngẫu nhiên mật mã học `256-bit`. **Tuyệt đối không lưu chuỗi Refresh Token thô trong PostgreSQL**: bảng `refresh_tokens` chỉ lưu mã băm **`SHA-256` (`token_hash`)**, `user_id`, `token_family_id`, `expires_at`, `revoked_at`, `replaced_by_hash`. |
+| **5. Xoay vòng & Phát hiện Đánh cắp (`Rotation & Reuse Detection`)** | Mỗi lần gọi `/api/v1/auth/refresh`, token cũ bị đánh dấu đã xoay vòng (`replaced_by_hash IS NOT NULL`) và cấp token mới trong cùng `token_family_id`. Nếu kẻ tấn công (hoặc nạn nhân) gửi lại một `token_hash` đã từng được xoay vòng trước đó (**Token Reuse Detected**), hệ thống lập tức **thu hồi toàn bộ `token_family_id`** để cắt đứt phiên bị lộ và bắt đăng nhập lại. |
+| **6. Cấu hình Cookie & Chống CSRF cho Luồng Cookie** | Refresh Token chỉ truyền qua Cookie với cờ: `HttpOnly; Secure; SameSite=Strict; Path=/api/v1/auth`. Để bảo vệ tuyệt đối các endpoint nhận Cookie (`/api/v1/auth/refresh`, `/api/v1/auth/logout`) trước tấn công CSRF cùng site phụ, Backend kiểm tra kép: **xác thực chặt Header `Origin` khớp danh sách domain cho phép VÀ kiểm tra Double-Submit CSRF Token (`X-CSRF-Token` header khớp cookie CSRF không-HttpOnly)**. |
+| **7. Thu hồi phiên (`Token Revocation`) & Không ghi Log bí mật** | Hỗ trợ đăng xuất thiết bị hiện tại hoặc đăng xuất mọi thiết bị (`revoke all families of user_id`). Nghiêm cấm ghi JWT, Refresh Token, API Key, Secret hay số CCCD đầy đủ vào bất kỳ dòng log nào. |
 
 ---
 
-## 3. Kiến trúc Bảo vệ Dữ liệu Cá nhân Việt Nam (`P1-06` — Deliverable 14)
+## 2. Phân tách `Tenant` – `User` – `TenantAccount` & Cô lập Multi-Tenancy (Required Document 10)
 
-Thiết kế tuân thủ **Luật Bảo vệ dữ liệu cá nhân số 91/2025/QH15** và **Nghị định số 356/2025/NĐ-CP** (cùng có hiệu lực từ ngày **01/01/2026**). Bảng dưới đây phân định rõ **Nghĩa vụ Pháp lý** và **Kiểm soát Kỹ thuật trong Kiến trúc**:
+### 2.1. Phân tách 3 Thực thể Định danh & Quyền Riêng tư Người ở cùng
+* **`Tenant`:** Hồ sơ cá nhân ngoài đời thực do Chủ trọ quản lý (`landlord_id`, họ tên, SĐT, CCCD mã hóa `AES-256-GCM`, tình trạng cư trú & kê khai điện lực, `user_id` **tùy chọn**). Những người ở ghép (`CO_OCCUPANT` trong `ContractOccupant`) tồn tại là bản ghi `Tenant` mà không bắt buộc phải có tài khoản đăng nhập `User`.
+* **`User`:** Chỉ đại diện cho danh tính đăng nhập hệ thống (`ROLE_LANDLORD` | `ROLE_TENANT`, cờ `is_demo`).
+* **`TenantAccount`:** Mối quan hệ công nợ tài chính duy nhất giữa **`(landlord_id, primary_tenant_id)`** — chủ sở hữu độc quyền của sổ `CreditLedger` (`BR-29`). Người thuê chính (`PRIMARY_BILLING`) chịu trách nhiệm thanh toán hóa đơn; người ở cùng không được phép xem số dư `CreditLedger`, tiền đặt cọc hay giao dịch thanh toán của người thuê chính nếu không được cấp quyền tường minh (`BR-36`).
 
-| Hạng mục Bảo vệ (12 Yêu cầu) | Căn cứ Pháp lý / Nguyên tắc | Kiểm soát Kỹ thuật Cưỡng chế trong Kiến trúc (`ARCH-07`) |
+### 2.2. Ủy quyền Xem Ảnh Qua Module Nghiệp vụ Gốc (`Business-First Image Auth` — Mục 5.1)
+* Module hạ tầng `media` lưu trữ `ImageMetadata` nhưng **không tự mở endpoint công cộng tải ảnh chung chung bỏ qua ngữ cảnh nghiệp vụ**.
+* Mọi yêu cầu lấy Presigned GET URL (`TTL = 300s`) đều phải đi qua kiểm tra quyền của **module nghiệp vụ đang sở hữu bản ghi gắn ảnh đó** (ví dụ: kiểm tra người dùng có quyền xem `MeterReading`, `Handover`, `DepositTransaction`, `Invoice`, `MasterUtilityBill` hoặc `Dispute` đó hay không thông qua `OwnershipGuard`), chỉ khi hợp lệ mới ủy quyền cho `MediaFacade` ký URL tạm thời.
+
+---
+
+## 3. Bảo vệ Dữ liệu Cá nhân Cập nhật (*Luật 91/2025/QH15*, *NĐ 356/2025/NĐ-CP*, *NĐ 392/2026/NĐ-CP* — Mục 10)
+
+Căn cứ hệ thống văn bản pháp luật có hiệu lực tính đến tháng 12/2026: **Luật Bảo vệ dữ liệu cá nhân số 91/2025/QH15** (hiệu lực 01/01/2026), **Nghị định 356/2025/NĐ-CP** (hiệu lực 01/01/2026) và **Nghị định 392/2026/NĐ-CP** (ban hành 20/10/2026 đồng bộ điều kiện tuân thủ an ninh trật tự đối với hoạt động xử lý dữ liệu cá nhân):
+
+### 3.1. Phân tách Cơ sở Pháp lý Theo Từng Hoạt động Xử lý (Không Gộp Chung Một Consent Mơ hồ)
+
+| Nhóm Dữ liệu & Hoạt động Xử lý | Cơ sở Pháp lý Áp dụng | Kiểm soát Hệ thống Tương ứng |
 | :--- | :--- | :--- |
-| **1. Tối thiểu hóa dữ liệu (`Data Minimization`)** | Chỉ thu thập dữ liệu cần thiết cho mục đích đã xác định. | Chỉ lưu Họ tên, SĐT liên hệ, số CCCD/định danh (phục vụ hợp đồng thuê & xác minh tạm trú tính định mức điện) và ảnh mặt công tơ/hiện trạng phòng. Cấm thu thập sinh trắc học khuôn mặt, danh bạ hay vị trí GPS nền. |
-| **2. Giới hạn mục đích (`Processing Purpose`)** | Xử lý đúng mục đích quản lý thuê trọ, tính hóa đơn và nghĩa vụ pháp lý. | Dữ liệu người thuê không được dùng cho quảng cáo, tiếp thị chéo hay chia sẻ cho bên thứ ba ngoài luồng vận hành hợp đồng. |
-| **3. Cơ sở pháp lý & Sự đồng ý (`Legal Basis & Consent`)** | Thực hiện nghĩa vụ theo hợp đồng & sự đồng ý rõ ràng của chủ thể dữ liệu (*Luật 91/2025/QH15*). | Lưu vết `privacy_notice_version`, `consented_at` khi người thuê kích hoạt tài khoản đăng nhập; đối với dữ liệu do Chủ trọ nhập từ hợp đồng giấy, yêu cầu Chủ trọ tích xác nhận đã thông báo và được người thuê đồng ý cung cấp thông tin phục vụ quản lý hợp đồng & kê khai tạm trú. |
-| **4. Kiểm soát truy cập & Mã hóa dữ liệu nhạy cảm** | Bảo vệ dữ liệu cá nhân nhạy cảm / định danh công dân. | Trường số định danh/CCCD (`national_id_number`) được mã hóa ở tầng ứng dụng bằng **`AES-256-GCM`** trước khi lưu xuống PostgreSQL; trên UI mặc định hiển thị che (`********9123`), chỉ giải mã khi Chủ trọ sở hữu hợp đồng bấm xem có kiểm soát quyền. |
-| **5. Chính sách lưu giữ (`Retention Policy`)** | Lưu giữ không vượt quá thời hạn cần thiết hoặc thời hạn pháp luật quy định. | • Ảnh upload dở dang (`UPLOADING` orphan): xóa sau **24 giờ**.<br>• Hồ sơ hợp đồng & chứng từ hóa đơn/sổ cái: lưu giữ trong suốt thời gian hợp đồng hiệu lực cộng thêm thời hạn lưu trữ chứng từ kế toán/thuế & thời hiệu tranh chấp dân sự theo luật định. |
-| **6. Quyền truy cập & Chỉnh sửa của Chủ thể** | Quyền được biết, truy cập và yêu cầu đính chính dữ liệu sai. | Người thuê xem trực tiếp thông tin cá nhân, hợp đồng, ảnh đồng hồ của mình trên cổng Tenant và gửi yêu cầu cập nhật thông tin sai cho Chủ trọ phê duyệt có ghi `AuditLog`. |
-| **7. Xóa / Ẩn danh hóa & Ngoại lệ lưu trữ pháp lý** | Quyền yêu cầu xóa dữ liệu gắn với ngoại lệ bảo toàn chứng từ tài chính/pháp lý. | Khi hợp đồng đã tất toán hết công nợ, hết hạn lưu giữ bắt buộc và có yêu cầu xóa hợp lệ: hệ thống thực hiện **Ẩn danh hóa / Xóa PII (`Pseudonymization`)** trên bản ghi `Tenant` (xóa tên, SĐT, CCCD mã hóa, gỡ `User`), trong khi vẫn **giữ nguyên các con số tài chính bất biến** trên `Invoice`, `CreditLedger`, `DepositTransaction` để không phá vỡ cân bằng sổ cái. |
-| **8. Kho lưu trữ ảnh riêng tư (`Private Image Storage`)** | Ngăn chặn rò rỉ hình ảnh gắn với tài sản/chỗ ở riêng tư. | Bucket MinIO/S3 khóa `Block Public Access`; truy cập bắt buộc qua xác thực Backend và Presigned GET URL hết hạn sau `300 giây`. |
-| **9. Bảo vệ khi gửi ảnh tới Vision AI bên thứ ba** | Không tiết lộ dữ liệu cá nhân không cần thiết cho bên xử lý phụ. | Trước khi gọi `VisionAiPort`: Backend **tự động xóa sạch toàn bộ EXIF Metadata** (tọa độ GPS nơi chụp, tên thiết bị điện thoại, thời gian gốc) bằng thư viện xử lý ảnh ở bộ nhớ đệm và **chỉ gửi mảng byte ảnh mặt số đồng hồ kèm mã request ngẫu nhiên** (tuyệt đối không gửi tên người thuê, số phòng, địa chỉ khu trọ hay SĐT trong prompt AI). |
-| **10. Đánh giá chuyển dữ liệu xuyên biên giới** | Điều 20 *Luật 91/2025/QH15* & *NĐ 356/2025/NĐ-CP* (hồ sơ đánh giá tác động trong **60 ngày** nếu chuyển DLCN ra nước ngoài). | Nhờ kiểm soát số 9 (chỉ gửi ảnh mặt công tơ cơ học đã xóa EXIF, không chứa dữ liệu định danh cá nhân), luồng OCR giảm thiểu tối đa việc truyền DLCN qua biên giới. Ngoài ra kiến trúc triển khai ưu tiên đặt PostgreSQL & S3/MinIO tại region Việt Nam / khu vực tuân thủ; nếu đơn vị vận hành SaaS dùng hạ tầng Cloud quốc tế để lưu DB chứa PII thì phải lập Hồ sơ đánh giá tác động trong hạn 60 ngày theo luật định. |
-| **11. Phát hiện sự cố & Báo cáo trong 72 giờ** | Nghĩa vụ thông báo sự cố lộ, mất dữ liệu cá nhân chậm nhất trong **72 giờ** (*NĐ 356/2025/NĐ-CP*). | Ghi cảnh báo bảo mật tự động khi phát hiện đột biến lỗi `401/403/404` (dò quét ID), sai chữ ký Webhook hoặc lạm dụng lấy URL ảnh; mã `correlation_id` và `AuditLog` cung cấp ngay phạm vi bản ghi bị ảnh hưởng để đơn vị vận hành lập báo cáo sự cố trong khung 72 giờ. |
-| **12. Lọc bỏ PII trong Log & `AuditLog`** | Không phát tán dữ liệu cá nhân sang hệ thống log kỹ thuật. | Bộ lọc Logback/SLF4J che mật khẩu, token, SĐT, CCCD. Trong bảng `audit_logs` (`BR-37`), chỉ lưu `UUID` của tác nhân/thực thể và giá trị nghiệp vụ thay đổi; nếu cập nhật trường nhạy cảm như CCCD thì chỉ ghi giá trị đã che (`***123`) hoặc mã băm thay vì lưu văn bản rõ. |
+| **1. Dữ liệu cần thiết để giao kết & thực hiện Hợp đồng thuê** *(Họ tên, SĐT liên hệ, thời hạn thuê, chỉ số điện/nước, hóa đơn, thanh toán)* | **Thực hiện nghĩa vụ theo hợp đồng** mà chủ thể dữ liệu là một bên tham gia. | Lưu gắn với `Contract`; chỉ xử lý trong phạm vi tính tiền, đối soát và bàn giao phòng. |
+| **2. Dữ liệu phục vụ nghĩa vụ theo quy định pháp luật** *(Thông tin xác minh tạm trú/thường trú, hồ sơ kê khai định mức điện với Điện lực, lưu trữ chứng từ kế toán/thuế)* | **Thực hiện nghĩa vụ pháp lý** theo luật định (*Luật Cư trú*, *Thông tư 60/2025/TT-BCT*, pháp luật kế toán/thuế). | Mã hóa `AES-256-GCM` cho số CCCD; áp dụng ngoại lệ bảo toàn sổ cái/chứng từ tài chính trong thời hạn luật định trước khi cho phép xóa/ẩn danh hóa. |
+| **3. Tiện ích tùy chọn & Cấp tài khoản Web cho người thuê** *(Nhận thông báo điện tử tùy chọn, kích hoạt tài khoản tự tra cứu)* | **Sự đồng ý riêng biệt, rõ ràng (`Granular Consent`)** theo từng mục đích cụ thể. | Lưu vết `consent_purpose`, `policy_version`, `consented_at`, cho phép người thuê rút lại sự đồng ý đối với các tính năng tùy chọn mà không làm hủy dữ liệu công nợ hợp đồng bắt buộc. |
+| **4. Xử lý ảnh công tơ qua Vision AI bên thứ ba** | **Tối thiểu hóa / Phi định danh trước khi gửi** | Backend xóa sạch toàn bộ EXIF (tọa độ GPS, model điện thoại, timestamp) và chỉ gửi byte ảnh mặt đồng hồ cơ học kèm mã yêu cầu ngẫu nhiên (**0% tên, SĐT, CCCD, địa chỉ** gửi sang AI). |
+
+### 3.2. Phân định Chính xác Nghĩa vụ Ứng phó & Thông báo Sự cố Dữ liệu (Điều 23 *Luật 91/2025/QH15*)
+Không phát biểu gộp rằng mọi lỗi nhỏ đều có cùng một hạn 72 giờ như nhau. Hệ thống phân tách chính xác 3 cấp độ theo luật:
+1. **Ứng phó nội bộ & Lưu trữ hồ sơ sự cố (Mọi sự cố bảo mật):** Ngay khi phát hiện truy cập bất thường, hệ thống khóa phiên/tài khoản liên quan, trích xuất phạm vi ảnh hưởng qua `correlation_id` & `AuditLog`, và **lưu giữ hồ sơ ứng phó sự cố tối thiểu 05 năm** theo quy định.
+2. **Nghĩa vụ thông báo cho Cơ quan chuyên trách bảo vệ dữ liệu cá nhân (Bộ Công an) trong hạn `<= 72 giờ`:** Kích hoạt bắt buộc khi phát hiện hành vi vi phạm / sự cố lộ, mất dữ liệu cá nhân **có nguy cơ gây phương hại đến quốc phòng, an ninh quốc gia, trật tự an toàn xã hội hoặc xâm phạm tính mạng, sức khỏe, danh dự, nhân phẩm, tài sản, quyền và lợi ích hợp pháp của chủ thể dữ liệu** (trường hợp thông báo sau 72 giờ phải ghi rõ lý do chậm trễ).
+3. **Thông báo trực tiếp cho Chủ thể dữ liệu trong `<= 72 giờ`:** Bắt buộc áp dụng nghiêm ngặt đối với các **nhóm dữ liệu cá nhân đặc thù/nhạy cảm cao** (như dữ liệu vị trí, dữ liệu sinh trắc học — vốn được kiến trúc Smart Boarding House chủ động loại bỏ không thu thập ngay từ thiết kế).
+
+### 3.3. Quy định Chuyển Dữ liệu Cá nhân Xuyên Biên giới (Điều 20 *Luật 91/2025/QH15* & *NĐ 356/2025/NĐ-CP*)
+* **Định nghĩa kích hoạt:** Phát sinh khi dữ liệu cá nhân thu thập tại Việt Nam được chuyển ra lưu trữ hoặc xử lý trên máy chủ/đám mây đặt ngoài lãnh thổ Việt Nam.
+* **Giải pháp kiến trúc & nghĩa vụ tuân thủ:**
+  1. Triển khai mặc định ưu tiên đặt PostgreSQL và S3/MinIO tại máy chủ/region trong lãnh thổ Việt Nam; luồng Vision AI đã loại bỏ toàn bộ PII và EXIF trước khi gọi API.
+  2. Trường hợp đơn vị vận hành thực tế triển khai Database/Backup chứa PII của người thuê trên hạ tầng Cloud đặt ở nước ngoài (và không thuộc diện miễn trừ theo luật): bên chuyển dữ liệu bắt buộc lập **Hồ sơ đánh giá tác động chuyển dữ liệu cá nhân xuyên biên giới** và nộp 01 bản chính cho cơ quan chuyên trách bảo vệ dữ liệu cá nhân trong thời hạn **60 ngày** kể từ ngày bắt đầu chuyển dữ liệu, đồng thời cập nhật khi có thay đổi theo quy định.

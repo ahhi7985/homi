@@ -58,8 +58,8 @@ stateDiagram-v2
 stateDiagram-v2
     [*] --> SUBMITTED : Upload anh cong to gan voi MeterInstallation ACTIVE
 
-    SUBMITTED --> AI_VERIFIED : Confidence >= 0.90 va khong sua tay va dat toan bo rule lich su
-    SUBMITTED --> PENDING_REVIEW : Anh mo < 0.90 hoac sua tay hoac tieu thu bat thuong hoac bang 0
+    SUBMITTED --> AI_VERIFIED : Confidence >= 0.95 va khong sua tay va dat toan bo rule lich su
+    SUBMITTED --> PENDING_REVIEW : Anh mo < 0.95 hoac sua tay hoac tieu thu bat thuong hoac bang 0
 
     AI_VERIFIED --> APPROVED : Tu dong chot khi Landlord chup theo chinh sach hoac Landlord bam duyet
     AI_VERIFIED --> REJECTED : Landlord tu choi do anh chup nham dong ho hoac sai phong

@@ -44,7 +44,7 @@ Tài liệu này bảo toàn đầy đủ toàn bộ nghiệp vụ đã phê duy
 3. **Pipeline Đọc số 4 Lớp & Maker–Checker:**
    * *Lớp 1 (Client):* Đo độ mờ (Laplacian Variance) và lóa sáng trên Canvas trước khi tải lên.
    * *Lớp 2 (Storage & Vision AI):* Lưu ảnh gốc bất biến lên MinIO/S3, băm `SHA-256` tại Backend; gọi Vision AI qua Adapter nhận `raw_ai_reading` và `confidence_score`.
-   * *Lớp 3 (Validation):* Chỉ đạt `AI_VERIFIED` khi `confidence >= 0.90`, không sửa tay, `reading >= previous_reading_snapshot`, sản lượng `> 0` (khi phòng `OCCUPIED`), và không vượt ngưỡng bất thường (`<= 2.5x` trung bình 3 kỳ gần nhất có sàn tối thiểu, hoặc `<= trần mặc định` nếu phòng mới `< 3` kỳ lịch sử). Mọi trường hợp còn lại (kể cả tiêu thụ bằng `0` khi khách về quê) đều chuyển vào `PENDING_REVIEW`.
+   * *Lớp 3 (Validation):* Chỉ đạt `AI_VERIFIED` khi `confidence >= 0.95` (ngưỡng mặc định MVP, có thể cấu hình), không sửa tay, `reading >= previous_reading_snapshot`, sản lượng `> 0` (khi phòng `OCCUPIED`), và không vượt ngưỡng bất thường (`<= 2.5x` trung bình 3 kỳ `APPROVED` gần nhất; nếu chưa đủ 3 kỳ lịch sử thì bỏ qua phép so sánh `2.5x`). Mọi trường hợp còn lại (kể cả chỉ số nhỏ hơn kỳ trước hoặc tiêu thụ bằng `0` khi khách về quê) đều chuyển vào `PENDING_REVIEW`.
    * *Lớp 4 (Maker–Checker):* Ảnh do `TENANT` gửi luôn phải được `LANDLORD` duyệt mới lên `APPROVED`. Mọi thao tác sửa số khác `raw_ai_reading` bắt buộc nhập lý do vào `AuditLog`.
 
 ### 3.2. Tính tiền Tháng lẻ (`DEC-01`) & Tuân thủ Pháp lý Giá Điện (`DEC-07`)
@@ -55,7 +55,7 @@ Tài liệu này bảo toàn đầy đủ toàn bộ nghiệp vụ đã phê duy
 2. **Cách ly sản lượng điện/nước tháng lẻ bằng chỉ số bàn giao:**
    * Điện và nước **không bao giờ chia bình quân theo ngày**. Khách vào ngày `17/03` phải có bản ghi `MOVE_IN_HANDOVER` ngày `17/03` và chỉ trả tiền từ chỉ số đó trở đi; khách trả phòng ngày `12/06` chốt bản ghi `MOVE_OUT_HANDOVER` ngày `12/06`. Điện/nước phát sinh trong những ngày phòng trống/sửa chữa thuộc chi phí chủ nhà.
 3. **Tuân thủ quy định giá điện nhà trọ Việt Nam (*Luật Điện lực 2024*, *Thông tư 60/2025/TT-BCT*, *Nghị định 133/2026/NĐ-CP*):**
-   * Hệ thống hỗ trợ các phương thức tính giá: `REGULATED_RENTAL_ELECTRICITY` (cấp định mức bậc thang sinh hoạt 5 bậc theo tỷ lệ **4 người đăng ký cư trú = 1 hộ định mức**, hoặc áp giá bán lẻ điện sinh hoạt **Bậc 2** cho toàn bộ sản lượng khi thuê dưới 12 tháng mà chưa kê khai đủ số người), `PROGRESSIVE_TIERED`, `FLAT`, `WATER_FLAT`, `WATER_TIERED`.
+   * Hệ thống hỗ trợ các phương thức tính giá: `REGULATED_RENTAL_ELECTRICITY` (cấp định mức bậc thang sinh hoạt 5 bậc theo tỷ lệ **4 người đã xác minh cư trú VÀ đã được kê khai với đơn vị Điện lực = 1 hộ định mức**, hoặc áp giá bán lẻ điện sinh hoạt **Bậc 2** cho toàn bộ sản lượng khi thuê dưới 12 tháng mà chưa kê khai đủ số người), `PROGRESSIVE_TIERED`, `FLAT`, `WATER_FLAT`, `WATER_TIERED`.
    * Hỗ trợ ghi nhận **Hóa đơn điện tổng hàng tháng (`MasterUtilityBill`)**: đối chiếu tổng kWh & tổng tiền EVN thu với tổng kWh & tổng tiền thu các phòng; tính toán phần điện khu vực chung (đèn hành lang, camera, máy bơm) để tách minh bạch thành `SERVICE_FEE` và cảnh báo ngay nếu tổng tiền điện thu người thuê vượt trần hóa đơn EVN.
 
 ### 3.3. Đối soát Thanh toán VietQR, Thanh toán Từng phần & `CreditLedger`

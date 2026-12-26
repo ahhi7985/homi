@@ -40,8 +40,8 @@ Tài liệu này định nghĩa **20 kịch bản kiểm thử chấp nhận (`A
 * **When:** Vision AI xử lý xong cả hai ảnh.
 * **Then:** Bản ghi của `LANDLORD` đi qua `AI_VERIFIED` lên thẳng `APPROVED`; bản ghi của `TENANT` dừng lại ở `AI_VERIFIED` và chưa thể dùng xuất hóa đơn cho đến khi `LANDLORD` bấm duyệt lên `APPROVED`.
 
-### `AT-07` — Ảnh mờ, sửa tay hoặc bất thường Cold-start / sản lượng bằng `0` bắt buộc vào `PENDING_REVIEW` (`BR-10`, `BR-11`, `BR-15`, `BR-16`, `BR-37`)
-* **Given:** Phòng đang `OCCUPIED`. Phát sinh 3 trường hợp: (a) ảnh mờ `confidence = 0.74`; (b) phòng mới ở tháng đầu tiêu thụ vọt quá trần mặc định `450 kWh`; (c) khách về quê tiêu thụ `0 m³` nước.
+### `AT-07` — Ảnh dưới ngưỡng tin cậy `0.95`, sửa tay, lùi số hoặc bất thường `> 2.5x` (khi đủ 3 kỳ) / sản lượng bằng `0` bắt buộc vào `PENDING_REVIEW` (`BR-10`, `BR-11`, `BR-15`, `BR-16`, `BR-37`)
+* **Given:** Phòng đang `OCCUPIED`. Phát sinh 3 trường hợp: (a) ảnh có `confidence = 0.92` (`< 0.95`); (b) phòng đã có 3 kỳ lịch sử trung bình `100 kWh` nhưng kỳ này tăng vọt lên `300 kWh` (`> 2.5x`), hoặc phòng mới `< 3` kỳ thì phép kiểm tra `2.5x` được bỏ qua; (c) khách về quê tiêu thụ `0 m³` nước.
 * **When:** Hệ thống đánh giá tự động từng bản ghi.
 * **Then:** Cả 3 trường hợp đều chuyển vào `PENDING_REVIEW` (không tự lên `AI_VERIFIED`). Nếu `LANDLORD` sửa lại con số AI đọc để duyệt `APPROVED`, hệ thống bắt buộc lưu ảnh gốc ban đầu không bị ghi đè, bắt buộc có `reason` và tạo bản ghi `AuditLog` chứa `raw_ai_reading` và `final_reading`.
 
@@ -59,8 +59,8 @@ Tài liệu này định nghĩa **20 kịch bản kiểm thử chấp nhận (`A
 * **When:** Truy vấn lại chi tiết hóa đơn tháng `04` hoặc gọi API sửa trực tiếp tổng tiền hóa đơn tháng `04`.
 * **Then:** Hóa đơn tháng `04` hiển thị chính xác 100% bậc giá, đơn giá và thành tiền của biểu giá `v1` từ Snapshot; mọi nỗ lực sửa/xóa trực tiếp hóa đơn `ISSUED` bị từ chối.
 
-### `AT-10` — Kiểm tra tuân thủ điều kiện định mức giá điện *Thông tư 60/2025/TT-BCT* & đối chiếu hóa đơn tổng EVN (`BR-22`, `BR-23`)
-* **Given:** Phòng có `2` sinh viên đăng ký tạm trú chọn chế độ `REGULATED_RENTAL_ELECTRICITY` (được cấp `2/4 = 0.5` định mức hộ trên biểu 5 bậc), hoặc phòng thuê `< 12 tháng` chưa kê khai nhân khẩu (áp giá Bậc 2). Chủ trọ nhập `MasterUtilityBill` từ EVN có tổng tiền `8.500.000 VND`.
+### `AT-10` — Kiểm tra tuân thủ điều kiện định mức giá điện *Thông tư 60/2025/TT-BCT* & đối chiếu khóa đồng thời hóa đơn tổng EVN (`BR-22`, `BR-23`)
+* **Given:** Phòng có 3 người ở cùng (`ContractOccupant`), trong đó chỉ có `2` người đã xác minh cư trú VÀ đã được Chủ trọ kê khai với đơn vị Điện lực (`declared_to_supplier_at IS NOT NULL`, `quota_eligibility_status = PROPORTIONAL_DECLARATION_QUOTA` → được cấp đúng `2/4 = 0.5` định mức hộ, không chia theo 3 người), hoặc phòng thuê `< 12 tháng` chưa kê khai nhân khẩu (áp giá Bậc 2). Chủ trọ nhập `MasterUtilityBill` từ EVN có tổng tiền `8.500.000 VND`.
 * **When:** Hệ thống tính tiền điện từng phòng và tổng hợp toàn khu trọ.
 * **Then:** Định mức các bậc của phòng 2 người được nhân đúng hệ số `0.5`; nếu tổng tiền điện dự kiến thu các phòng vượt `8.500.000 VND` của hóa đơn EVN, hệ thống bật cảnh báo vi phạm trần thu hợp pháp và gợi ý tách phần điện đèn hành lang/máy bơm sang `SERVICE_FEE`.
 
@@ -82,10 +82,10 @@ Tài liệu này định nghĩa **20 kịch bản kiểm thử chấp nhận (`A
 * **When:** Hệ thống đối soát khoản `2.500.000 VND`, rồi phát hành hóa đơn mới ở phòng `P203` (đồng thời giả lập 2 luồng đồng thời cùng cố gắng trừ khoản Credit `500.000 VND` đó).
 * **Then:** Hóa đơn cũ ở `P101` có trạng thái `PAID` (không phải `OVERPAID`), `CreditLedger` của An tăng `+500.000 VND`. Khi sang `P203`, `500.000 VND` tự động trừ vào hóa đơn `1.800.000 VND` đúng 1 lần duy nhất nhờ khóa dòng (`PARTIALLY_PAID`, còn phải thu VietQR `1.300.000 VND`), luồng tranh chấp thứ hai không thể tiêu âm số dư Credit.
 
-### `AT-14` — Điều chỉnh hóa đơn ĐÃ THU TIỀN (`PAID`) qua `InvoiceAdjustment` & Luồng ngoại lệ sau 7 ngày (`BR-34`, `BR-35`)
-* **Given:** Hóa đơn `INV-12` (`2.500.000 VND`) đã được trả đủ (`PAID`). Ngày thứ 10 sau `published_at` (`> 7 ngày`), khách phát hiện số nước đọc sai làm lố `500.000 VND` và gửi yêu cầu xem xét.
-* **When:** Hệ thống tạo `Dispute (LATE_REQUESTED)`; `LANDLORD` mở xem xét (`UNDER_REVIEW`), chấp nhận sai sót (`ACCEPTED`) và duyệt điều chỉnh giảm `500.000 VND`.
-* **Then:** Hóa đơn gốc `INV-12` vẫn giữ nguyên `ISSUED` & `PAID` kèm nguyên vẹn giao dịch ngân hàng `2.500.000 VND`; hệ thống sinh `InvoiceAdjustment (CREDIT_NOTE, -500.000 VND, APPROVED)` liên kết `INV-12`, ghi `+500.000 VND (INVOICE_ADJUSTMENT_CREDIT)` vào `CreditLedger` của khách và ghi đầy đủ lý do duyệt quá hạn vào `AuditLog`.
+### `AT-14` — Điều chỉnh hóa đơn ĐÃ THU TIỀN (`PAID` & `PARTIALLY_PAID`) qua `InvoiceAdjustment` & Luồng ngoại lệ sau 7 ngày (`BR-34`, `BR-35`)
+* **Given:** (Kịch bản A) Hóa đơn `INV-12A` (`OriginalGrossTotal = 2.500.000 VND`) đã thu đủ `2.500.000 VND` (`PAID`); (Kịch bản B) Hóa đơn `INV-12B` (`2.500.000 VND`) mới thu một phần `1.000.000 VND` (`PARTIALLY_PAID`); (Kịch bản C) Hóa đơn `INV-12C` (`2.000.000 VND`, `PAID`) phát hiện thu thiếu `300.000 VND`. Ngày thứ 10 sau `published_at` (`> 7 ngày`), phát sinh yêu cầu hiệu chỉnh.
+* **When:** Hệ thống xử lý `Dispute (LATE_REQUESTED -> ACCEPTED)` và phê duyệt `InvoiceAdjustment` (`CREDIT_NOTE -500.000 VND` cho A & B; `DEBIT_NOTE +300.000 VND` cho C).
+* **Then:** Tất cả hóa đơn gốc đều bảo toàn `OriginalGrossTotal` và lịch sử `PaymentAllocation`. Ở (A): `AdjustedObligation = 2.000.000`, `ExcessSettlement = 500.000` được kết chuyển đúng 1 lần thành `+500.000 VND` trong `CreditLedger`. Ở (B): `AdjustedObligation = 2.000.000`, `OutstandingBalance` giảm còn `1.000.000 VND` và **`ExcessSettlement = 0` (tuyệt đối không sinh Credit 500k ảo)**. Ở (C): `DEBIT_NOTE +300.000 VND` ghi nhận khoản phải thu bổ sung độc lập mà không tự ý lật trạng thái `PAID` lịch sử của `INV-12C`.
 
 ---
 
