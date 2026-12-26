@@ -41,8 +41,8 @@ flowchart TB
     VisionAI["External Vision AI Provider (EXIF-Stripped Meter Image -> Digits & Confidence)"]
     ObjectStorage["S3-Compatible Private Object Storage (MinIO Dev / Cloud S3 Prod)"]
 
-    Landlord -->|"Quan ly khu tro, hop dong, duyet chi so, phat hanh hoa don, doi soat thu chi (HTTPS)"| SBH
-    Tenant -->|"Chup anh cong to, xem hoa don & anh goc, bao chuyen khoan, gui khieu nai (HTTPS)"| SBH
+    Landlord -->|"Quan ly khu tro, hop dong, duyet chi so, xu ly su co bao tri, phat hanh hoa don, doi soat thu chi (HTTPS)"| SBH
+    Tenant -->|"Chup anh cong to, bao hong & theo doi sua chua, xem hoa don & anh goc, bao chuyen khoan, gui khieu nai (HTTPS)"| SBH
     DemoViewer -->|"Trai nghiem Landlord/Tenant Demo co lap (HTTPS)"| SBH
 
     Tenant -->|"Quet ma VietQR chuyen tien qua App Ngan hang"| BankCore

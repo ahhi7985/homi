@@ -27,7 +27,7 @@ Tài liệu này quy định **Mô hình Bảo mật Ứng dụng & Cứng hóa 
 
 ### 2.2. Ủy quyền Xem Ảnh Qua Module Nghiệp vụ Gốc (`Business-First Image Auth` — Mục 5.1)
 * Module hạ tầng `media` lưu trữ `ImageMetadata` nhưng **không tự mở endpoint công cộng tải ảnh chung chung bỏ qua ngữ cảnh nghiệp vụ**.
-* Mọi yêu cầu lấy Presigned GET URL (`TTL = 300s`) đều phải đi qua kiểm tra quyền của **module nghiệp vụ đang sở hữu bản ghi gắn ảnh đó** (ví dụ: kiểm tra người dùng có quyền xem `MeterReading`, `Handover`, `DepositTransaction`, `Invoice`, `MasterUtilityBill` hoặc `Dispute` đó hay không thông qua `OwnershipGuard`), chỉ khi hợp lệ mới ủy quyền cho `MediaFacade` ký URL tạm thời.
+* Mọi yêu cầu lấy Presigned GET URL (`TTL = 300s`) đều phải đi qua kiểm tra quyền của **module nghiệp vụ đang sở hữu bản ghi gắn ảnh đó** (ví dụ: kiểm tra người dùng có quyền xem `MeterReading`, `Handover`, `DepositTransaction`, `Invoice`, `MasterUtilityBill`, `Dispute` hoặc `MaintenanceRequest` / `MaintenanceWorkLog` / `MaintenanceCost` theo `MR-01` đó hay không thông qua `OwnershipGuard`), chỉ khi hợp lệ mới ủy quyền cho `MediaFacade` ký URL tạm thời.
 
 ---
 

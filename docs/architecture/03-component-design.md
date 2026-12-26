@@ -25,8 +25,9 @@ flowchart TB
     Ctrls["Thin REST & Webhook Controllers (No Business Logic, No Repository Access)"]
     Orch["Stateless Application Use-Case Orchestration Layer (com.sbh.orchestration - @Transactional Coordinator)"]
 
-    subgraph BusinessModules["9 Business Domain Modules (Exclusive Table Write Ownership)"]
+    subgraph BusinessModules["10 Business Bounded Contexts (9 Original + maintenance supporting M1)"]
         M_Demo["9. demo (Isolated Demo Seeder & Simulator)"]
+        M_Maint["10. maintenance (Supporting M1: MaintenanceRequest, WorkLog, Cost, Emergency Outbox)"]
         M_Dispute["7. dispute (Implements billing.DisputeQueryPort)"]
         M_Payment["6. payment (LandlordBankAccount, PaymentTx, Allocation, CreditLedger)"]
         M_Billing["5. billing (Invoice, Line, Adjustment, Snapshot, DisputeQueryPort)"]
@@ -44,6 +45,7 @@ flowchart TB
     Ctrls --> Orch
     Ctrls --> BusinessModules
 
+    Orch --> M_Maint
     Orch --> M_Dispute
     Orch --> M_Payment
     Orch --> M_Billing
@@ -54,6 +56,12 @@ flowchart TB
 
     M_Demo --> Orch
     M_Demo --> M_Auth
+
+    M_Maint --> M_Property
+    M_Maint --> M_Contract
+    M_Maint --> M_Media
+    M_Maint --> M_Auth
+    M_Maint --> M_Audit
 
     M_Dispute --> M_Billing
     M_Dispute --> M_Metering
@@ -94,7 +102,8 @@ flowchart TB
 
 | Module / Layer | Bảng Dữ liệu Làm chủ Ghi (Exclusive Write Owner) | Chỉ Được Phép Phụ thuộc Vào (Acyclic Outbound) | Cấm Phụ thuộc (Verified by Spring Modulith 2.1.3 & ArchUnit 1.5.1) |
 | :--- | :--- | :--- | :--- |
-| **`orchestration`** | *Không sở hữu bảng nào* (chỉ điều phối `@Transactional` qua Public Facades) | Public Facades của `property`, `contract`, `metering`, `billing`, `payment`, `dispute`, `audit` | Cấm chứa công thức tính tiền; cấm truy cập `*.internal.*` của mọi module. |
+| **`orchestration`** | *Không sở hữu bảng nào* (chỉ điều phối `@Transactional` qua Public Facades) | Public Facades của `property`, `contract`, `metering`, `billing`, `payment`, `dispute`, `maintenance`, `audit` | Cấm chứa công thức tính tiền; cấm truy cập `*.internal.*` của mọi module. |
+| **`10. maintenance`** *(Hỗ trợ M1)* | `maintenance_requests`, `maintenance_work_logs`, `maintenance_costs`, `maintenance_status_events`, `maintenance_*_media`, `in_app_notifications`, `notification_outbox` | `property`, `contract`, `media`, `auth`, `audit` | **Cấm phụ thuộc `billing`, `payment`, `metering`, `dispute`, `demo`**; cấm ghi trực tiếp bảng `rooms` hay tự tạo khoản nợ (`MR-09`, `MR-11`). |
 | **`1. auth`** | `users`, `refresh_tokens` | `audit` | Cấm phụ thuộc `media` và các module nghiệp vụ `2..9`. |
 | **`media` (Tech)** | `image_metadata` | `audit` | **Cấm phụ thuộc ngược** vào bất kỳ module nghiệp vụ nào (`1..7`, `9`). |
 | **`2. property`** | `boarding_houses`, `rooms`, `meters`, `utility_tariffs`, `master_utility_bills` | `auth`, `media`, `audit` | Cấm phụ thuộc `contract`, `metering`, `billing`, `payment`, `dispute`, `demo`. |
@@ -112,7 +121,7 @@ flowchart TB
 
 ### 2.1. Thứ tự Khóa Chuẩn hóa Cập nhật (Canonical Lock Order)
 1. **Xuyên thực thể:**
-   `BoardingHouse / MasterUtilityBill / Room` → `Contract` → `MeterInstallation` → `LandlordBankAccount / PaymentTransaction` → `Invoice` → `TenantAccount`
+   `BoardingHouse / MasterUtilityBill / Room` → `Contract` → `MeterInstallation` → `LandlordBankAccount / PaymentTransaction` → `Invoice` → `MaintenanceRequest / MaintenanceCost` → `TenantAccount`
 2. **Cùng loại thực thể (`>= 2` dòng cùng bảng):** Luôn sắp xếp `UUID` tăng dần (`ORDER BY id ASC FOR UPDATE`) trước khi khóa. Không bao giờ giữ Transaction trong lúc gọi MinIO/S3, Vision AI hay SePay/Casso.
 
 ### 2.2. Bốn Cơ chế Cưỡng chế Ràng buộc Tổng hợp & Xuyên Dòng (Sửa lỗi giả định `CHECK` đơn lẻ)

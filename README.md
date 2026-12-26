@@ -28,7 +28,8 @@ Dự án được phát triển theo nguyên tắc: **Business Correctness → A
 | [`docs/business/02-business-specification.md`](docs/business/02-business-specification.md) | Đặc tả nghiệp vụ chi tiết: 13 quy trình vận hành, thay đồng hồ, sổ cái `CreditLedger` & `DepositTransaction`, tuân thủ giá điện. |
 | [`docs/business/03-state-machines.md`](docs/business/03-state-machines.md) | Hệ thống máy trạng thái Mermaid (`stateDiagram-v2`) đồng bộ và bảng điều kiện chuyển trạng thái. |
 | [`docs/business/04-business-rules.md`](docs/business/04-business-rules.md) | 22 quy tắc nghiệp vụ bất biến (`BR-01` – `BR-22`) phân tầng thực thi (`Database`, `Transaction`, `Service`, `Scheduled Job`). |
-| [`docs/business/05-acceptance-tests.md`](docs/business/05-acceptance-tests.md) | 20 kịch bản kiểm thử chấp nhận nghiệp vụ (`Given / When / Then`) cho toàn bộ luồng tài chính & bảo mật. |
+| [`docs/business/05-acceptance-tests.md`](docs/business/05-acceptance-tests.md) | 20 kịch bản kiểm thử chấp nhận cốt lõi (`AT-01` – `AT-20`). |
+| [`docs/business/06-maintenance-addendum-v1.1.md`](docs/business/06-maintenance-addendum-v1.1.md) | **Phụ lục v1.1 (Mở rộng M1):** Yêu cầu sửa chữa & Quản lý sự cố khẩn cấp (`MR-01` – `MR-12`, `MR-AT-01` – `MR-AT-15`). |
 | [`docs/project/implementation-roadmap.md`](docs/project/implementation-roadmap.md) | Kế hoạch thực thi chi tiết theo Milestones & danh mục công việc. |
 
 ---
@@ -53,3 +54,4 @@ Dự án được phát triển theo nguyên tắc: **Business Correctness → A
 | [`docs/architecture/05-storage-and-integrations.md`](docs/architecture/05-storage-and-integrations.md) | Khóa ngoại `ImageMetadata` (`P1-03`), Thu hồi ảnh mồ côi & Outbox AI (`P1-01`), SePay/Casso Webhook + Polling (`P0-02`), Định mức Điện *Thông tư 60/2025/TT-BCT* (`P0-03`). |
 | [`docs/architecture/06-deployment-design.md`](docs/architecture/06-deployment-design.md) | PII Log Redaction, `RFC 7807`, Đối soát đêm chỉ đọc, Deployment, Quyết định Mở & Phase 2 Approval Gate. |
 | [`docs/architecture/07-sequence-diagrams.md`](docs/architecture/07-sequence-diagrams.md) | Trọn bộ 12 Sequence Diagrams cho toàn bộ luồng nghiệp vụ & bất đồng bộ. |
+| [`docs/architecture/08-maintenance-architecture.md`](docs/architecture/08-maintenance-architecture.md) | Kiến trúc Bounded Context `com.sbh.maintenance`, 8 Sequence Diagrams bảo trì, cảnh báo điện `EMERGENCY` & Prerequisites cho Phase 3 DB. |

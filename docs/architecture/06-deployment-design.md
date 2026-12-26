@@ -50,7 +50,8 @@ Tài liệu này tổng hợp chuẩn vận hành (Logging che giấu PII, mã l
 | 12 | Outbox AI có `lease_expires_at` thu hồi khi worker sập & dọn ảnh mồ côi `UPLOADING -> DELETING -> DELETED` an toàn đua + bảo vệ IAM/Versioning phía S3 | **PASS** | `05-storage-and-integrations.md` (Mục 1 & 2) |
 | 13 | Cập nhật đầy đủ *Luật 91/2025/QH15*, *NĐ 356/2025/NĐ-CP* & *NĐ 392/2026/NĐ-CP* (tách cơ sở pháp lý, chuẩn hóa điều kiện báo cáo 72h & lưu hồ sơ 5 năm, DPIA 60 ngày) | **PASS** | `04-security-and-multitenancy.md` (Mục 3) |
 | 14 | Bảo mật xác thực hoàn chỉnh (băm `SHA-256` Refresh Token, xoay vòng & phát hiện dùng lại hủy cả family, xoay khóa `kid`, chống CSRF cho Cookie, Rate-limit login) | **PASS** | `04-security-and-multitenancy.md` (Mục 1) |
-| 15 | Toàn bộ 12 Sequence Diagrams và bảng Traceability 38 BR -> 20 AT nhất quán 100% | **PASS** | `07-sequence-diagrams.md` & `04-business-rules.md` |
+| 15 | Toàn bộ 12 Sequence Diagrams cốt lõi + 8 Sequence Diagrams Bảo trì và bảng Traceability (38 BR + 12 MR -> 20 AT + 15 MR-AT) nhất quán 100% | **PASS** | `07`, `08`, `04-business-rules.md` & `06-maintenance-addendum-v1.1.md` |
+| 16 | Bounded context `com.sbh.maintenance` mở rộng M1 giữ nguyên 6 mô-đun MVP, không tạo chu trình phụ thuộc, cảnh báo an toàn điện `EMERGENCY`, tách rời `RoomStatus` và cấm tự động phát sinh nợ khách thuê (`MR-01`..`MR-12`) | **PASS** | `docs/business/06-maintenance-addendum-v1.1.md` & `docs/architecture/08-maintenance-architecture.md` |
 
-### Kết luận Cổng Phê duyệt: **`APPROVED FOR PHASE 3`**
+### Kết luận Cổng Tái Phê duyệt (Phase 2 Re-Approval Gate): **`APPROVED FOR PHASE 3`**
 *(Chờ xác nhận của con người trước khi bắt đầu thiết kế PostgreSQL ERD và Flyway Migrations).*
