@@ -1,107 +1,75 @@
-# 04 — Security, Authorization & Multi-Tenancy Architecture
+# 04 — Multi-Tenancy, Identity Separation & Vietnamese Personal Data Protection
 
-Tài liệu này định nghĩa kiến trúc xác thực, phân quyền và chiến lược **cô lập dữ liệu đa thuê bao (Multi-tenancy)** đảm bảo `BR-21` và `AT-17`: không một Chủ trọ hay Người thuê nào có thể đọc, sửa hoặc suy đoán dữ liệu của người khác.
-
----
-
-## 1. Kiến trúc Xác thực & Phân quyền (Authentication & RBAC)
-
-### 1.1. Cơ chế Xác thực (Authentication)
-* **Mật khẩu:** Băm một chiều bằng `BCrypt` (cost factor `>= 12`).
-* **Phiên đăng nhập:**
-  * `Access Token (JWT)`: Thời hạn ngắn (`15 phút`), ký bằng `HMAC-SHA256` với khóa bí mật `>= 256-bit` nạp từ biến môi trường, chứa `user_id`, `role` (`LANDLORD` | `TENANT`), và cờ `is_demo` (`true` | `false`).
-  * `Refresh Token`: Lưu trong `HttpOnly, Secure, SameSite=Strict` Cookie (hỗ trợ thu hồi/xoay vòng token trong DB khi đăng xuất hoặc phát hiện bất thường).
-* **Hàng rào Frontend vs Backend:** Mọi kiểm tra ẩn/hiện giao diện ở React SPA chỉ nhằm mục đích UX. **100% quyết định cho phép hay từ chối thao tác nằm tại Backend Spring Security & Domain Ownership Guard.**
-
-### 1.2. Cách ly Cứng Chế độ 1-Click Recruiter Demo (`Demo Firewall`)
-* Các tài khoản và khu trọ mẫu phục vụ nhà tuyển dụng mang cờ `is_demo = true`.
-* **Quy tắc Tường lửa Demo:**
-  1. Principal có `is_demo = true` chỉ truy vấn được các bản ghi thuộc phạm vi Demo; Principal thật (`is_demo = false`) không nhìn thấy dữ liệu Demo.
-  2. Endpoint giả lập thanh toán (`POST /api/v1/demo/payments/simulate`) kiểm tra kép: vừa yêu cầu `principal.isDemo() == true`, vừa kiểm tra hóa đơn đích thuộc khu trọ có `is_demo == true` — chặn đứng 100% nguy cơ kích hoạt nhầm trên hóa đơn thật (`AT-20`).
+Tài liệu này đặc tả **Kiến trúc Tách biệt Định danh `Tenant` – `User` – `TenantAccount` & Cô lập Đa thuê bao (`P1-04` — Deliverable 7)** cùng **Kiến trúc Bảo vệ Dữ liệu Cá nhân theo Pháp luật Việt Nam (`P1-06` — Deliverable 14)**.
 
 ---
 
-## 2. Cây Sở hữu Dữ liệu Chuẩn hóa (Entity Ownership Hierarchy — Mục 2.1)
+## 1. Phân tách `Tenant` vs `User` vs `TenantAccount` (`P1-04`)
 
-> **Nguyên tắc kiến trúc:** Không gắn mù quáng cột `boarding_house_id` vào tất cả mọi bảng trong Database. Việc nhân bản `boarding_house_id` tràn lan vào các bảng con (`InvoiceLine`, `MeterReading`, `CreditLedger`) vừa gây dư thừa phi chuẩn hóa (nguy cơ dòng con mang `boarding_house_id` khác dòng cha), vừa **sai bản chất nghiệp vụ** ở các thực thể cấp Chủ trọ như `TenantAccount` / `CreditLedger` hoặc giao dịch ngân hàng `UNMATCHED`.
-
-Thay vào đó, quyền sở hữu của từng thực thể được định nghĩa chính xác theo **Cây Sở hữu Nghiệp vụ**:
+Hệ thống tách bạch hoàn toàn 3 khái niệm để phản ánh đúng thực tế một phòng trọ có nhiều người ở cùng (ví dụ 3 sinh viên ở ghép, chỉ 1 người đại diện ký hợp đồng và chịu trách nhiệm thanh toán, 2 người còn lại có thể chưa hoặc không tạo tài khoản đăng nhập):
 
 ```mermaid
 flowchart LR
+    User["User (Tai khoan dang nhap & xac thuc JWT - Optional cho nguoi thue)"]
+    Tenant["Tenant (Ho so con nguoi thuc te do Landlord quan ly - Name, Phone, CCCD, Residency)"]
     Landlord["User (ROLE_LANDLORD)"]
+    TenantAccount["TenantAccount (Quan he tai chinh: Landlord + Primary Tenant -> UNIQUE)"]
+    CreditLedger["CreditLedger (So cai so du co thuoc ve TenantAccount)"]
+    Contract["Contract (primary_tenant_account_id)"]
+    Occupant["ContractOccupant (contract_id, tenant_id, role: PRIMARY_BILLING | CO_OCCUPANT)"]
 
-    BH["BoardingHouse (landlord_id)"]
-    TA["TenantAccount (landlord_id, tenant_user_id)"]
-    PayTx["PaymentTransaction (landlord_id)"]
-
-    Room["Room (boarding_house_id)"]
-    Meter["Meter (boarding_house_id)"]
-    Tariff["UtilityTariff & MasterUtilityBill (boarding_house_id)"]
-
-    Install["MeterInstallation (room_id, meter_id)"]
-    Reading["MeterReading (meter_installation_id)"]
-
-    Contract["Contract (room_id, tenant_account_id)"]
-    Deposit["DepositTransaction & Handover (contract_id)"]
-    Invoice["Invoice (contract_id, room_id)"]
-    InvChild["InvoiceLine & InvoiceAdjustment (invoice_id)"]
-
-    Credit["CreditLedger (tenant_account_id)"]
-    Alloc["PaymentAllocation (payment_transaction_id, invoice_id)"]
-    Dispute["Dispute (tenant_account_id, invoice_id / meter_reading_id)"]
-
-    Landlord --> BH
-    Landlord --> TA
-    Landlord --> PayTx
-
-    BH --> Room
-    BH --> Meter
-    BH --> Tariff
-
-    Room --> Install
-    Meter --> Install
-    Install --> Reading
-
-    Room --> Contract
-    TA --> Contract
-    Contract --> Deposit
-    Contract --> Invoice
-    Invoice --> InvChild
-
-    TA --> Credit
-    PayTx --> Alloc
-    Invoice --> Alloc
-    TA --> Dispute
+    Tenant -->|"0..1 optional user_id"| User
+    Landlord -->|"1..N"| Tenant
+    Landlord -->|"1..N"| TenantAccount
+    Tenant -->|"Primary Tenant"| TenantAccount
+    TenantAccount -->|"1..N"| CreditLedger
+    TenantAccount -->|"1..N"| Contract
+    Contract -->|"1..N"| Occupant
+    Tenant -->|"1..N"| Occupant
 ```
 
-### Bảng Định tuyến Kiểm tra Quyền Sở hữu Theo Thực thể
-
-| Nhóm Thực thể | Neo Sở hữu Trực tiếp | Lý do Không gắn cứng `boarding_house_id` sai chỗ | Quy tắc Truy cập của `LANDLORD` | Quy tắc Truy cập của `TENANT` |
-| :--- | :--- | :--- | :--- | :--- |
-| `BoardingHouse`, `UtilityTariff`, `MasterUtilityBill`, `Room`, `Meter` | `BoardingHouse.landlord_id` | Đây là các thực thể gắn trực tiếp với từng cơ sở nhà trọ. | `bh.landlord_id == currentUserId` | Chỉ đọc thông tin phòng & biểu giá của hợp đồng mình đang thuê. |
-| `TenantAccount`, `CreditLedger` | `TenantAccount.landlord_id` & `tenant_user_id` | Theo `DEC-04` / `BR-17`, số dư `CreditLedger` thuộc về Người thuê trong phạm vi Chủ trọ đó (đổi phòng hoặc chuyển sang cơ sở trọ thứ 2 của cùng Chủ trọ vẫn giữ nguyên số dư). | `ta.landlord_id == currentUserId` | `ta.tenant_user_id == currentUserId` |
-| `PaymentTransaction` | `PaymentTransaction.landlord_id` | Khi Webhook ngân hàng báo tiền về tài khoản Chủ trọ nhưng khách ghi sai nội dung (`UNMATCHED`), hệ thống chưa biết tiền đó của khu trọ hay phòng nào, nhưng biết chắc thuộc tài khoản ngân hàng của `landlord_id`. | `tx.landlord_id == currentUserId` | Chỉ thấy các khoản đã phân bổ (`PaymentAllocation`) vào hóa đơn của mình. |
-| `MeterInstallation`, `MeterReading` | Qua `MeterInstallation -> Room -> BoardingHouse` | Kế thừa duy nhất một nguồn sự thật từ `Room`; dùng **Composite FK** để cấm lấy `Meter` của Khu trọ A lắp vào `Room` của Khu trọ B. | `room.bh.landlord_id == currentUserId` | Chỉ truy cập lượt đọc nằm trong thời hạn `Contract` của phòng mình. |
-| `Contract`, `Handover`, `DepositTransaction`, `Invoice`, `InvoiceLine`, `InvoiceAdjustment`, `Dispute` | Qua `Contract -> Room -> BoardingHouse` và `Contract -> TenantAccount` | Kế thừa chặt chẽ từ Hợp đồng; tránh lệch dữ liệu giữa Hóa đơn và Hợp đồng. | `room.bh.landlord_id == currentUserId` | `contract.ta.tenant_user_id == currentUserId` |
-| `ImageMetadata` | `landlord_id` + tham chiếu thực thể nghiệp vụ sở hữu ảnh | Ảnh có thể là ảnh công tơ, ảnh hư hỏng cọc, ảnh hóa đơn tổng EVN hoặc ảnh bill người thuê gửi. | `img.landlord_id == currentUserId` | Chỉ xem được ảnh gắn với `MeterReading`, `Invoice`, `Handover` hoặc `Report` của hợp đồng mình. |
+### Quy tắc Định danh & Quyền Riêng tư Tài chính (`BR-29`, `BR-36`)
+1. **`Tenant` (Hồ sơ cá nhân thực tế):** Lưu thông tin nhân thân và tình trạng đăng ký cư trú phục vụ hợp đồng thuê và kê khai định mức điện (*Thông tư 60/2025/TT-BCT*). Một người ở cùng (`CO_OCCUPANT`) tồn tại đầy đủ dưới dạng bản ghi `Tenant` và `ContractOccupant` **mà không bắt buộc phải có bản ghi `User` đăng nhập**.
+2. **`User` (Danh tính đăng nhập):** Chỉ quản lý thông tin xác thực (`login_identifier`, `password_hash`, `system_role`, `is_demo`). Khi người thuê được cấp hoặc kích hoạt tài khoản web để tự chụp đồng hồ/xem hóa đơn, `Tenant.user_id` được liên kết với `User.id`.
+3. **`TenantAccount` (Tài khoản Công nợ & Credit):** Được định danh duy nhất bởi cặp **`(landlord_id, primary_tenant_id)`** — hoàn toàn **không phụ thuộc vào việc `Tenant` đó đã có `User` login hay chưa**. Toàn bộ số dư `CreditLedger` gắn với `TenantAccount` của người thuê chính chịu trách nhiệm thanh toán (`PRIMARY_BILLING`).
+4. **Ranh giới bảo mật giữa những người ở cùng:** Người ở cùng (`CO_OCCUPANT`), kể cả khi được cấp tài khoản xem thông tin phòng, **tuyệt đối không được phép truy cập số dư `CreditLedger`, lịch sử giao dịch ngân hàng cá nhân hoặc tiền đặt cọc của người thuê chính** nếu không có phân quyền tường minh (`BR-36`).
 
 ---
 
-## 3. Ba Lớp Cưỡng chế Cô lập Multi-Tenancy (Backend & PostgreSQL)
+## 2. Cây Sở hữu Multi-Tenancy & 3 Lớp Cưỡng chế (Deliverable 7)
 
-### Lớp 1: Scoped Repository Queries (Bắt buộc ở tầng Spring Data JPA)
-* Nghiêm cấm gọi `repository.findById(id)` trần trụi trong các luồng nghiệp vụ mà không kèm điều kiện chủ sở hữu.
-* Mọi phương thức truy vấn đều bắt buộc nhận ngữ cảnh chủ sở hữu:
-  * Với `LANDLORD`: `findByIdAndLandlordId(UUID id, UUID landlordId)` (thông qua `JOIN` chuỗi sở hữu chuẩn).
-  * Với `TENANT`: `findByIdAndTenantUserId(UUID id, UUID tenantUserId)`.
-* **Chính sách trả lỗi chống dò quét ID (`Anti-Enumeration`):** Sử dụng `UUIDv7` / `UUIDv4` cho toàn bộ khóa chính công khai qua URL (không dùng số nguyên tự tăng `1, 2, 3` dễ đoán) và trả mã `404 Not Found` đồng nhất khi tài nguyên thuộc về chủ trọ khác.
+### 2.1. Cây Sở hữu Chuẩn hóa (Không gắn mù quáng `boarding_house_id`)
+* **Cấp Chủ trọ (`landlord_id`):** `BoardingHouse`, `Tenant`, `TenantAccount` (`CreditLedger`), `LandlordBankAccount`, `IncomingPaymentEvent`, `PaymentTransaction` (cho phép hứng giao dịch ngân hàng `UNMATCHED` trước khi xác định được khu trọ/phòng), `ImageMetadata`, `AuditLog`.
+* **Cấp Cơ sở Nhà trọ (`boarding_house_id`):** `Room`, `Meter`, `UtilityTariff`, `MasterUtilityBill`.
+* **Cấp Kế thừa qua Quan hệ Chuẩn hóa:**
+  * `MeterInstallation` kế thừa từ `Room` & `Meter` → `MeterReading` & `AiProcessingOutbox` kế thừa từ `MeterInstallation`.
+  * `Contract` nối `Room` & `TenantAccount` → `ContractOccupant`, `Handover`, `DepositTransaction`, `Invoice` (`InvoiceLine`, `InvoiceAdjustment`, `TenantPaymentReport`) kế thừa từ `Contract`.
+  * `PaymentAllocation` nối `PaymentTransaction` & `Invoice`; `Dispute` nối `TenantAccount` & `Invoice` / `MeterReading`.
 
-### Lớp 2: Composite Foreign Keys Chống Liên kết Chéo Thuê bao ở Tầng PostgreSQL
-Để ngăn chặn lỗi lập trình ở tầng Service vô tình nối nhầm dữ liệu của hai khu trọ/chủ trọ khác nhau, PostgreSQL sẽ cưỡng chế bằng **Khóa ngoại Tổ hợp (Composite Foreign Keys)**:
-1. `Room` và `Meter` cùng khai báo khóa duy nhất tổ hợp `(id, boarding_house_id)`. Bảng `MeterInstallation` tham chiếu đồng thời `(room_id, boarding_house_id)` và `(meter_id, boarding_house_id)` → **Cơ sở dữ liệu chặn cứng 100%** khả năng gắn đồng hồ của Khu trọ A sang phòng của Khu trọ B.
-2. `BoardingHouse` và `TenantAccount` khai báo `(id, landlord_id)` → Đảm bảo `Contract` và `PaymentAllocation` không bao giờ nối chéo dữ liệu giữa `Landlord X` và `Landlord Y`.
+### 2.2. Ba Lớp Chốt chặn Cô lập Dữ liệu (`BR-36`, `BR-38`)
+1. **Backend Authorization & Scoped Queries:** Frontend không bao giờ là hàng rào bảo mật. Mọi truy vấn ở Service đều lọc theo `landlord_id` (với `LANDLORD`) hoặc ánh xạ `User.id -> Tenant.id -> TenantAccount.id` (với `TENANT`). Dùng `UUID` cho mọi ID công khai và trả `404 Not Found` đồng nhất khi truy cập tài nguyên chéo thuê bao.
+2. **PostgreSQL Composite Foreign Keys:**
+   * `Room` và `Meter` khai báo `UNIQUE (id, boarding_house_id)`; `MeterInstallation` tham chiếu khóa ngoại tổ hợp tới cả hai → chặn cứng 100% lỗi gắn đồng hồ Khu trọ A vào phòng Khu trọ B.
+   * `BoardingHouse` và `TenantAccount` khai báo `UNIQUE (id, landlord_id)` → chặn cứng lỗi tạo `Contract` hoặc `PaymentAllocation` nối chéo giữa hai Chủ trọ khác nhau.
+3. **Demo Firewall:** JWT chứa cờ `is_demo`; kiểm tra kép trên cả Principal và Khu trọ đích, ngăn tuyệt đối trình giả lập thanh toán Demo tác động vào hóa đơn thật (`BR-38`).
 
-### Lớp 3: Đánh giá PostgreSQL Row-Level Security (RLS)
-* **Phân tích kiến trúc:** Trong ứng dụng Spring Boot dùng Connection Pool (`HikariCP`), việc phụ thuộc đơn thuần vào PostgreSQL RLS đòi hỏi mọi Transaction (bao gồm cả luồng bất đồng bộ như Webhook VietQR không có JWT người dùng và Scheduled Jobs) phải chạy `SET LOCAL app.current_user_id = '...'` mà không bao giờ được sót hay rò rỉ biến phiên qua kết nối tái sử dụng.
-* **Quyết định cho MVP:** Sử dụng **Scoped Repository Queries + OwnershipGuard Service + Composite Foreign Keys** làm cơ chế bảo vệ chính thống, tường minh và dễ kiểm thử nhất bằng Integration Tests (`AT-17`). Các câu truy vấn đều đi qua một cổng kiểm chứng quyền thống nhất, không phụ thuộc ngầm vào trạng thái phiên kết nối.
+---
+
+## 3. Kiến trúc Bảo vệ Dữ liệu Cá nhân Việt Nam (`P1-06` — Deliverable 14)
+
+Thiết kế tuân thủ **Luật Bảo vệ dữ liệu cá nhân số 91/2025/QH15** và **Nghị định số 356/2025/NĐ-CP** (cùng có hiệu lực từ ngày **01/01/2026**). Bảng dưới đây phân định rõ **Nghĩa vụ Pháp lý** và **Kiểm soát Kỹ thuật trong Kiến trúc**:
+
+| Hạng mục Bảo vệ (12 Yêu cầu) | Căn cứ Pháp lý / Nguyên tắc | Kiểm soát Kỹ thuật Cưỡng chế trong Kiến trúc (`ARCH-07`) |
+| :--- | :--- | :--- |
+| **1. Tối thiểu hóa dữ liệu (`Data Minimization`)** | Chỉ thu thập dữ liệu cần thiết cho mục đích đã xác định. | Chỉ lưu Họ tên, SĐT liên hệ, số CCCD/định danh (phục vụ hợp đồng thuê & xác minh tạm trú tính định mức điện) và ảnh mặt công tơ/hiện trạng phòng. Cấm thu thập sinh trắc học khuôn mặt, danh bạ hay vị trí GPS nền. |
+| **2. Giới hạn mục đích (`Processing Purpose`)** | Xử lý đúng mục đích quản lý thuê trọ, tính hóa đơn và nghĩa vụ pháp lý. | Dữ liệu người thuê không được dùng cho quảng cáo, tiếp thị chéo hay chia sẻ cho bên thứ ba ngoài luồng vận hành hợp đồng. |
+| **3. Cơ sở pháp lý & Sự đồng ý (`Legal Basis & Consent`)** | Thực hiện nghĩa vụ theo hợp đồng & sự đồng ý rõ ràng của chủ thể dữ liệu (*Luật 91/2025/QH15*). | Lưu vết `privacy_notice_version`, `consented_at` khi người thuê kích hoạt tài khoản đăng nhập; đối với dữ liệu do Chủ trọ nhập từ hợp đồng giấy, yêu cầu Chủ trọ tích xác nhận đã thông báo và được người thuê đồng ý cung cấp thông tin phục vụ quản lý hợp đồng & kê khai tạm trú. |
+| **4. Kiểm soát truy cập & Mã hóa dữ liệu nhạy cảm** | Bảo vệ dữ liệu cá nhân nhạy cảm / định danh công dân. | Trường số định danh/CCCD (`national_id_number`) được mã hóa ở tầng ứng dụng bằng **`AES-256-GCM`** trước khi lưu xuống PostgreSQL; trên UI mặc định hiển thị che (`********9123`), chỉ giải mã khi Chủ trọ sở hữu hợp đồng bấm xem có kiểm soát quyền. |
+| **5. Chính sách lưu giữ (`Retention Policy`)** | Lưu giữ không vượt quá thời hạn cần thiết hoặc thời hạn pháp luật quy định. | • Ảnh upload dở dang (`UPLOADING` orphan): xóa sau **24 giờ**.<br>• Hồ sơ hợp đồng & chứng từ hóa đơn/sổ cái: lưu giữ trong suốt thời gian hợp đồng hiệu lực cộng thêm thời hạn lưu trữ chứng từ kế toán/thuế & thời hiệu tranh chấp dân sự theo luật định. |
+| **6. Quyền truy cập & Chỉnh sửa của Chủ thể** | Quyền được biết, truy cập và yêu cầu đính chính dữ liệu sai. | Người thuê xem trực tiếp thông tin cá nhân, hợp đồng, ảnh đồng hồ của mình trên cổng Tenant và gửi yêu cầu cập nhật thông tin sai cho Chủ trọ phê duyệt có ghi `AuditLog`. |
+| **7. Xóa / Ẩn danh hóa & Ngoại lệ lưu trữ pháp lý** | Quyền yêu cầu xóa dữ liệu gắn với ngoại lệ bảo toàn chứng từ tài chính/pháp lý. | Khi hợp đồng đã tất toán hết công nợ, hết hạn lưu giữ bắt buộc và có yêu cầu xóa hợp lệ: hệ thống thực hiện **Ẩn danh hóa / Xóa PII (`Pseudonymization`)** trên bản ghi `Tenant` (xóa tên, SĐT, CCCD mã hóa, gỡ `User`), trong khi vẫn **giữ nguyên các con số tài chính bất biến** trên `Invoice`, `CreditLedger`, `DepositTransaction` để không phá vỡ cân bằng sổ cái. |
+| **8. Kho lưu trữ ảnh riêng tư (`Private Image Storage`)** | Ngăn chặn rò rỉ hình ảnh gắn với tài sản/chỗ ở riêng tư. | Bucket MinIO/S3 khóa `Block Public Access`; truy cập bắt buộc qua xác thực Backend và Presigned GET URL hết hạn sau `300 giây`. |
+| **9. Bảo vệ khi gửi ảnh tới Vision AI bên thứ ba** | Không tiết lộ dữ liệu cá nhân không cần thiết cho bên xử lý phụ. | Trước khi gọi `VisionAiPort`: Backend **tự động xóa sạch toàn bộ EXIF Metadata** (tọa độ GPS nơi chụp, tên thiết bị điện thoại, thời gian gốc) bằng thư viện xử lý ảnh ở bộ nhớ đệm và **chỉ gửi mảng byte ảnh mặt số đồng hồ kèm mã request ngẫu nhiên** (tuyệt đối không gửi tên người thuê, số phòng, địa chỉ khu trọ hay SĐT trong prompt AI). |
+| **10. Đánh giá chuyển dữ liệu xuyên biên giới** | Điều 20 *Luật 91/2025/QH15* & *NĐ 356/2025/NĐ-CP* (hồ sơ đánh giá tác động trong **60 ngày** nếu chuyển DLCN ra nước ngoài). | Nhờ kiểm soát số 9 (chỉ gửi ảnh mặt công tơ cơ học đã xóa EXIF, không chứa dữ liệu định danh cá nhân), luồng OCR giảm thiểu tối đa việc truyền DLCN qua biên giới. Ngoài ra kiến trúc triển khai ưu tiên đặt PostgreSQL & S3/MinIO tại region Việt Nam / khu vực tuân thủ; nếu đơn vị vận hành SaaS dùng hạ tầng Cloud quốc tế để lưu DB chứa PII thì phải lập Hồ sơ đánh giá tác động trong hạn 60 ngày theo luật định. |
+| **11. Phát hiện sự cố & Báo cáo trong 72 giờ** | Nghĩa vụ thông báo sự cố lộ, mất dữ liệu cá nhân chậm nhất trong **72 giờ** (*NĐ 356/2025/NĐ-CP*). | Ghi cảnh báo bảo mật tự động khi phát hiện đột biến lỗi `401/403/404` (dò quét ID), sai chữ ký Webhook hoặc lạm dụng lấy URL ảnh; mã `correlation_id` và `AuditLog` cung cấp ngay phạm vi bản ghi bị ảnh hưởng để đơn vị vận hành lập báo cáo sự cố trong khung 72 giờ. |
+| **12. Lọc bỏ PII trong Log & `AuditLog`** | Không phát tán dữ liệu cá nhân sang hệ thống log kỹ thuật. | Bộ lọc Logback/SLF4J che mật khẩu, token, SĐT, CCCD. Trong bảng `audit_logs` (`BR-37`), chỉ lưu `UUID` của tác nhân/thực thể và giá trị nghiệp vụ thay đổi; nếu cập nhật trường nhạy cảm như CCCD thì chỉ ghi giá trị đã che (`***123`) hoặc mã băm thay vì lưu văn bản rõ. |

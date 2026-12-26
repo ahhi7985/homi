@@ -1,63 +1,57 @@
-# 02 — Container Architecture (C4 Level 2)
+# 02 — Container Architecture & Health Probe Strategy (C4 Level 2)
 
-Tài liệu này mô tả các khối thực thi (Containers) cấu thành hệ thống **Smart Boarding House**, giao thức kết nối và ranh giới mạng giữa môi trường Client, Backend, Database và Object Storage.
-
----
-
-## 1. Lựa chọn Kiến trúc: Modular Monolith
-Đối với bài toán quản lý nhà trọ 5–30 phòng với yêu cầu khắt khe về **tính nhất quán giao dịch tài chính** (`Contract <-> Room`, `PaymentAllocation <-> Invoice <-> CreditLedger`), kiến trúc **Modular Monolith trên Spring Boot 3 (Java 21)** kết hợp **PostgreSQL** là lựa chọn kỹ thuật tối ưu nhất:
-* Cho phép sử dụng **ACID Database Transactions** và khóa dòng bi quan (`SELECT ... FOR UPDATE`) ngay trong cùng một tiến trình mà không dính độ phức tạp và rủi ro lệch tiền của Distributed Transactions / Saga xuyên nhiều Microservices.
-* Ranh giới giữa các mô-đun bên trong vẫn được tách bạch nghiêm ngặt để dễ kiểm thử độc lập và dễ bảo trì lâu dài.
+Tài liệu này định nghĩa **Sơ đồ Container C4 Level 2 (Deliverable 3)** — bao gồm các Background Workers chạy nội bộ dựa trên PostgreSQL mà không cần thêm Kafka/Redis — cùng **Chiến lược Kiểm tra Sức khỏe 3 Tầng (`P2-01` — Deliverable 15)**.
 
 ---
 
-## 2. Sơ đồ Kiến trúc Container (Container Diagram)
+## 1. Sơ đồ Container — C4 Level 2 (Deliverable 3)
 
 ```mermaid
 flowchart TB
-    subgraph ClientBoundary["Client Tier (Browser on Mobile / Desktop)"]
-        SPA["React + TypeScript SPA (UI, Camera Overlay & HTML5 Canvas Blur/Glare Check)"]
+    subgraph BrowserTier["Client Tier (Mobile & Desktop Browser)"]
+        SPA["React + TypeScript SPA (UI & Advisory HTML5 Canvas Blur/Glare Helper)"]
     end
 
-    subgraph ServerBoundary["Application & Data Tier (Private Docker / Cloud Network)"]
-        API["Spring Boot 3 / Java 21 API (Modular Monolith: Auth, Property, Contract, Metering, Billing, Payment, Audit)"]
-        DB[("PostgreSQL 16 Database (Normalized Schema, Ledgers, Snapshots, Flyway Managed)")]
-        MinIO[("MinIO / S3 Object Storage (Private Bucket: Original Meter & Evidence Photos)")]
+    subgraph AppNetwork["Private Application & Data Network (Docker Compose / Cloud VPC)"]
+        subgraph SpringProcess["Spring Boot 4.1.3 Modular Monolith Process (Java 21 Virtual Threads)"]
+            RestAPI["REST API & Provider Webhook Endpoints (Spring MVC + Spring Security 7)"]
+            BgWorkers["Internal Background Workers (1. Vision AI Outbox Worker | 2. Bank Transaction Polling Worker | 3. 24h Orphan Storage & Nightly Ledger Verifier)"]
+        end
+
+        PG[("PostgreSQL 16 (Domain Tables, Ledgers, Snapshots, AI Outbox, Raw Payment Events)")]
+        S3Store[("MinIO (Dev) / S3 (Prod) Private Bucket (Immutable Original Evidence Photos)")]
     end
 
-    subgraph ExternalBoundary["External Third-Party Services"]
-        VisionAPI["Vision AI Provider API (Gemini / OpenAI Vision / OCR)"]
-        WebhookProvider["VietQR Bank Webhook Service (SePay / Casso / Sandbox)"]
+    subgraph ExternalProviders["External Third-Party Providers"]
+        VisionService["Vision AI API (EXIF-Stripped Image -> Digits & Confidence)"]
+        BankAggregator["SePay / Casso Service (Webhooks & /v2/transactions History API)"]
     end
 
-    SPA -->|"1. JSON REST API & Multipart Image Upload (HTTPS + Bearer JWT)"| API
-    SPA -->|"2. Tai anh xem truc tiep qua Short-lived Presigned GET URL (HTTPS)"| MinIO
+    SPA -->|"HTTPS JSON & Multipart Upload (Bearer JWT / HttpOnly Refresh)"| RestAPI
+    SPA -->|"HTTPS GET Presigned URL (TTL 300s, Ownership Verified)"| S3Store
 
-    API -->|"3. JDBC / HikariCP (ACID Transactions, Row Locks, Flyway Validate)"| DB
-    API -->|"4. S3 SDK PutObject & GeneratePresignedUrl (Internal / TLS)"| MinIO
-    API -->|"5. Gui anh & nhan ket qua OCR co cau truc (HTTPS)"| VisionAPI
-    WebhookProvider -->|"6. POST /api/v1/webhooks/payments kem HMAC-SHA256 Signature"| API
+    RestAPI -->|"JDBC / HikariCP (Short ACID Transactions & Row Locks)"| PG
+    RestAPI -->|"AWS S3 SDK v2 (PutObject & Presigner)"| S3Store
+
+    BgWorkers -->|"Poll Outbox FOR UPDATE SKIP LOCKED & Persist Results"| PG
+    BgWorkers -->|"Scan >24h UPLOADING Orphans (Read-Verify against DB)"| S3Store
+    BgWorkers -->|"Invoke OCR Outside DB Transaction"| VisionService
+    BgWorkers -->|"Cursor/Window Polling (Rate-Limited)"| BankAggregator
+    BankAggregator -->|"Push Webhook Notification"| RestAPI
 ```
+
+### Tại sao dùng PostgreSQL-Backed Internal Workers thay vì Kafka / Redis?
+* Với quy mô khu trọ 5–30 phòng (tổng lượng ảnh công tơ khoảng `10–60 ảnh/khu trọ/tháng` và vài chục giao dịch thanh toán/tháng), việc dựng thêm cụm Kafka hay RabbitMQ là **over-engineering nghiêm trọng** gây tốn RAM và tăng điểm gãy vận hành.
+* Cơ chế `SELECT ... FOR UPDATE SKIP LOCKED` ngay trên bảng Outbox của **PostgreSQL 16** kết hợp **Java 21 Virtual Threads** đảm bảo độ bền vững ACID 100% cùng Transaction nghiệp vụ, tự động retry có giới hạn, chịu được sập tiến trình mà không tốn thêm bất kỳ hạ tầng phụ nào.
 
 ---
 
-## 3. Trách nhiệm Kỹ thuật của Từng Container
+## 2. Phân tách Trách nhiệm Health Checks 3 Tầng (`P2-01` — Deliverable 15)
 
-### 3.1. `React + TypeScript SPA` (Frontend Web Application)
-* **Vai trò:** Cung cấp giao diện vận hành cho `LANDLORD` (Dashboard phòng, duyệt ảnh 1 chạm, phát hành hóa đơn, quyết toán cọc) và giao diện di động tối giản cho `TENANT` (khung ngắm chụp công tơ, xem hóa đơn kèm ảnh gốc, mã VietQR, gửi khiếu nại).
-* **Tiền kiểm chất lượng ảnh tại Client:** Sử dụng `HTML5 Canvas` tính nhanh độ sắc nét (phương sai Laplacian) và tỷ lệ điểm ảnh cháy sáng ngay trên thiết bị trong `< 50ms` để nhắc người dùng chụp lại nếu ảnh quá mờ, giúp giảm tải băng thông và chi phí gọi Vision AI.
-* **Nguyên tắc bảo mật:** Giao diện ẩn/hiện nút bấm trên SPA chỉ phục vụ trải nghiệm người dùng (UX), **tuyệt đối không được coi là hàng rào bảo mật**.
+Để ngăn chặn thảm họa **"Restart dây chuyền" (Cascading Container Restarts)** khi một dịch vụ bên ngoài như Vision AI hoặc SePay/Casso bảo trì tạm thời, hệ thống tách bạch hoàn toàn 3 nhóm kiểm tra sức khỏe:
 
-### 3.2. `Spring Boot 3 / Java 21 API` (Backend Application)
-* **Vai trò:** Trung tâm thực thi toàn bộ 22 quy tắc nghiệp vụ (`BR-01` – `BR-22`), xác thực người dùng, kiểm tra quyền sở hữu tài nguyên (Multi-tenant Authorization), tính toán tài chính bằng `BigDecimal`, băm `SHA-256` ảnh gốc, điều phối giao dịch DB và ghi `AuditLog`.
-* **Quản lý Schema:** Chạy Flyway tự động khi khởi động để kiểm soát phiên bản cấu trúc bảng; cấu hình Hibernate cố định ở `spring.jpa.hibernate.ddl-auto=validate` (từ chối khởi động nếu Entity lệch với bảng SQL của Flyway).
-* **Tác vụ nền nhẹ (`Spring @Scheduled`):** Chạy job hàng ngày quét các hóa đơn quá ngày `due_date` và hợp đồng sắp chạm `end_date` để tạo thông báo nhắc nhở mà không làm biến đổi cột trạng thái lưu trữ.
-
-### 3.3. `PostgreSQL 16 Database` (Relational & Financial Store)
-* **Vai trò:** Lưu trữ toàn bộ dữ liệu nghiệp vụ, metadata hình ảnh (`image_key`, `image_sha256`), Snapshot hóa đơn đã phát hành, sổ cái `CreditLedger`, `DepositTransaction`, `PaymentAllocation` và `AuditLog`.
-* **Đảm bảo toàn vẹn ở tầng vật lý:** Sử dụng `Partial Unique Index`, `GiST Exclusion Constraint` (`btree_gist`), `FOREIGN KEY`, `CHECK` nội dòng và phân quyền DB Role chống sửa/xóa bảng `audit_logs`.
-* **Không lưu trữ nhị phân nặng:** Cấm tuyệt đối lưu ảnh dưới dạng `BYTEA` / `BLOB` hay chuỗi `Base64` trong các bảng PostgreSQL.
-
-### 3.4. `MinIO / S3-Compatible Object Storage` (Evidence Store)
-* **Vai trò:** Lưu trữ bất biến (Write-Once-Read-Many ở tầng ứng dụng) toàn bộ tệp ảnh chụp công tơ gốc, ảnh hiện trạng hư hỏng tài sản, ảnh hóa đơn điện tổng EVN và ảnh chứng từ thanh toán.
-* **Cô lập mạng:** Bucket luôn cấu hình `Private`. Quyền tải lên (`PutObject`) chỉ dành cho Backend API; quyền xem ảnh của người dùng cuối chỉ thực hiện sau khi Backend kiểm tra quyền sở hữu và cấp đường dẫn đọc tạm thời ngắn hạn (`Presigned GET URL`, hết hạn sau 5 phút) hoặc stream qua cổng kiểm soát.
+| Nhóm Kiểm tra | Endpoint | Các Thành phần Được Kiểm tra | Thành phần TUYỆT ĐỐI KHÔNG đưa vào | Hệ quả khi Báo Lỗi (`DOWN` / `DEGRADED`) |
+| :--- | :--- | :--- | :--- | :--- |
+| **1. Liveness Probe** | `/actuator/health/liveness` | Trạng thái sống của tiến trình JVM & Web Server thread loop nội bộ. | PostgreSQL, MinIO/S3, Vision AI, SePay/Casso, Background Workers. | Chỉ khi chính JVM bị treo cứng thì Container Orchestrator mới khởi động lại container. |
+| **2. Readiness Probe** | `/actuator/health/readiness` | Duy nhất phụ thuộc cốt lõi bắt buộc: **Kết nối PostgreSQL (`SELECT 1` qua HikariCP với timeout 2s)**. | Vision AI, SePay/Casso, trạng thái trễ của Outbox Worker. | Tạm ngưng định tuyến HTTP traffic vào instance nếu mất kết nối Database chính; không bao giờ ngắt toàn bộ hệ thống chỉ vì AI hay cổng Webhook chập chờn. |
+| **3. Feature Health & Admin Diagnostics** | `/api/v1/system/feature-health` *(Chỉ mở cho vai trò quản trị / monitoring nội bộ)* | • **`objectStorage`**: Kết nối `HeadBucket` tới MinIO/S3.<br>• **`visionAi`**: Trạng thái Circuit Breaker & tỉ lệ lỗi gần nhất của `VisionAiPort`.<br>• **`paymentProvider`**: Thời điểm nhận Webhook / chạy Polling thành công gần nhất & trạng thái `429` Rate Limit.<br>• **`backgroundWorkers`**: Độ trễ hàng đợi `ai_processing_outbox` (`pending_oldest_age_sec`) & kết quả đối soát sổ cái đêm qua. | Không gắn vào cờ sống/chết của container Docker/Cloud. | Hiển thị banner thông báo trạng thái tính năng rõ ràng cho Chủ trọ (ví dụ: *"Nhận diện AI đang tạm bận, ảnh tải lên sẽ chuyển sang chế độ duyệt thủ công"*). |

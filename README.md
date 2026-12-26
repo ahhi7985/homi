@@ -33,9 +33,23 @@ Dự án được phát triển theo nguyên tắc: **Business Correctness → A
 
 ---
 
-## Công nghệ Cốt lõi (Planned Stack)
+## Công nghệ Cốt lõi (Pinned Stack — Phase 2 Final)
 
-* **Backend:** Java 21, Spring Boot 3.x, Spring Security, Spring Data JPA (`ddl-auto=validate`), Flyway
-* **Database & Storage:** PostgreSQL (Transactional & Ledger Integrity), MinIO / S3-compatible Object Storage (Original Photo Evidence)
-* **Frontend:** React + TypeScript, HTML5 Canvas (Client-side Blur & Glare Check)
-* **CI/CD & Runtime:** Docker Compose, GitHub Actions
+* **Backend:** Java 21 LTS, Spring Boot `4.1.3` (OSS support to 07/2027), Spring Modulith `2.1.1`, Spring Security 7 (`NimbusJwt`), Hibernate 7 (`ddl-auto=validate`), Flyway `11.x`, ArchUnit `1.3.0`
+* **Database & Storage:** PostgreSQL 16 (Transactional Ledgers, Snapshots & Outbox), MinIO (Dev) / S3-compatible Private Object Storage via AWS SDK for Java v2 (`2.29.x`)
+* **Frontend:** React + TypeScript, Advisory HTML5 Canvas Blur & Glare Helper
+* **CI/CD & Runtime:** Docker Compose, Testcontainers, GitHub Actions
+
+---
+
+## Cấu trúc Tài liệu Kiến trúc (Phase 2)
+
+| Tài liệu | Mô tả |
+| :--- | :--- |
+| [`docs/architecture/01-system-context.md`](docs/architecture/01-system-context.md) | Chốt phiên bản `Spring Boot 4.1.3` (`P0-01`) & Sơ đồ C4 Level 1 System Context. |
+| [`docs/architecture/02-container-diagram.md`](docs/architecture/02-container-diagram.md) | Sơ đồ C4 Level 2 Container (Internal Outbox/Polling Workers) & Health Probes 3 tầng (`P2-01`). |
+| [`docs/architecture/03-component-design.md`](docs/architecture/03-component-design.md) | Ranh giới 9 Module (`Spring Modulith`), Khóa dòng `UUID ASC` (`P1-02`) & Phương trình Đối soát Tài chính (`P1-05`, `P1-07`). |
+| [`docs/architecture/04-security-and-multitenancy.md`](docs/architecture/04-security-and-multitenancy.md) | Phân tách `Tenant` – `User` – `TenantAccount` (`P1-04`), Multi-tenancy & Bảo vệ Dữ liệu Cá nhân *Luật 91/2025/QH15* (`P1-06`). |
+| [`docs/architecture/05-storage-and-integrations.md`](docs/architecture/05-storage-and-integrations.md) | Khóa ngoại `ImageMetadata` (`P1-03`), Thu hồi ảnh mồ côi & Outbox AI (`P1-01`), SePay/Casso Webhook + Polling (`P0-02`), Định mức Điện *Thông tư 60/2025/TT-BCT* (`P0-03`). |
+| [`docs/architecture/06-deployment-design.md`](docs/architecture/06-deployment-design.md) | PII Log Redaction, `RFC 7807`, Đối soát đêm chỉ đọc, Deployment, Quyết định Mở & Phase 2 Approval Gate. |
+| [`docs/architecture/07-sequence-diagrams.md`](docs/architecture/07-sequence-diagrams.md) | Trọn bộ 12 Sequence Diagrams cho toàn bộ luồng nghiệp vụ & bất đồng bộ. |

@@ -1,76 +1,83 @@
-# 06 — Logging, Error Handling, Monitoring & Deployment Architecture
+# 06 — Observability, Deployment Topology & Phase 2 Approval Gate
 
-Tài liệu này quy định tiêu chuẩn vận hành hệ thống (Observability, Error Handling) và kiến trúc triển khai từ môi trường Local Docker Compose đến Production cho **Smart Boarding House**.
-
----
-
-## 1. Chiến lược Ghi Log, Truy vết & Bảo vệ Dữ liệu Nhạy cảm (Logging Strategy)
-
-1. **Mã Truy vết Xuyên suốt (`X-Correlation-Id`):**
-   * Một `ServletFilter` ở đầu chuỗi request đọc header `X-Correlation-Id` (hoặc tự sinh `UUID` mới nếu chưa có), gắn vào `MDC` (Mapped Diagnostic Context) của SLF4J và trả lại trong Response Header.
-   * Cùng mã `correlation_id` này được truyền thẳng xuống bảng **`audit_logs`** (`BR-22`), giúp truy ngược chính xác từ một dòng chỉnh sửa tiền trong Database ra toàn bộ log kỹ thuật của HTTP request đó.
-2. **Che giấu Dữ liệu Nhạy cảm (`PII & Secret Masking`):**
-   * Nghiêm cấm ghi ra log: mật khẩu, JWT token, Refresh cookie, `WEBHOOK_HMAC_SECRET`, khóa truy cập S3/MinIO, API key của Vision AI, hoặc số CCCD đầy đủ của người thuê (chỉ log 3 số cuối nếu cần debug).
+Tài liệu này quy định kiến trúc Ghi log che giấu PII, chuẩn mã lỗi `RFC 7807`, đối soát sổ cái ban đêm chỉ đọc, kiến trúc triển khai và tổng hợp **Các Quyết định Kỹ thuật Mở (Deliverable 18)** cùng **Đánh giá Cổng Phê duyệt Phase 2 (Section 9)**.
 
 ---
 
-## 2. Xử lý Lỗi Chuẩn hóa (`RFC 7807 ProblemDetail`)
+## 1. Ghi Log, Truy vết & Bảo vệ Dữ liệu Cá nhân trong Log (`BR-37`, `ARCH-07`)
 
-Ứng dụng sử dụng một `@RestControllerAdvice` tập trung trả về định dạng chuẩn **RFC 7807 (`application/problem+json`)** với bảng mã lỗi nghiệp vụ tường minh, tuyệt đối không để lộ Stack Trace, tên bảng SQL hay cấu trúc nội bộ ra phía Client:
-
-| Tình huống Lỗi | HTTP Status | Mã `errorCode` tiêu biểu | Hành vi Hệ thống |
-| :--- | :---: | :--- | :--- |
-| Dữ liệu đầu vào sai cú pháp / định dạng ảnh không hợp lệ | `400 / 415` | `VALIDATION_ERROR`, `UNSUPPORTED_IMAGE_FORMAT` | Trả danh sách trường lỗi cụ thể để UI hiển thị ngay bên dưới ô nhập. |
-| Chưa đăng nhập hoặc JWT hết hạn / sai chữ ký Webhook | `401` | `UNAUTHORIZED`, `INVALID_WEBHOOK_SIGNATURE` | Yêu cầu làm mới token hoặc từ chối xử lý Webhook giả mạo. |
-| Truy cập tài nguyên thuộc khu trọ/người thuê khác | `403 / 404` | `RESOURCE_NOT_FOUND` | Trả `404` cho tài nguyên theo UUID để chống dò quét sự tồn tại của dữ liệu thuê bao khác (`BR-21`). |
-| Vi phạm máy trạng thái hoặc quy tắc nghiệp vụ bất biến | `409 Conflict` | `ROOM_NOT_AVAILABLE`, `OPEN_DISPUTE_BLOCKS_ISSUANCE`, `ACTIVE_METER_ALREADY_EXISTS`, `IMMUTABLE_ISSUED_INVOICE` | Rollback toàn bộ Transaction, trả thông báo tiếng Việt rõ nguyên nhân nghiệp vụ. |
-| Xung đột đồng thời / Lỗi hạ tầng ngoài dự kiến | `500 / 503` | `INTERNAL_ERROR` | Log đầy đủ kèm `correlation_id` ở mức `ERROR` phía Server; trả thông báo an toàn kèm `correlationId` cho Client. |
+1. **Truy vết Đầu-Cuối (`X-Correlation-Id`):** Mọi HTTP request, tác vụ Outbox AI và đợt chạy Polling thanh toán đều sinh hoặc kế thừa `correlation_id` gắn vào SLF4J `MDC`, truyền thẳng xuống cột `correlation_id` trong bảng `audit_logs`.
+2. **Che giấu Bí mật & PII trong Log và `AuditLog`:**
+   * Nghiêm cấm ghi ra log ứng dụng: mật khẩu, JWT, Refresh Cookie, `SEPAY_WEBHOOK_KEY`, `CASSO_CHECKSUM_KEY`, khóa S3/MinIO, khóa API Vision AI, số CCCD đầy đủ và địa chỉ chi tiết.
+   * Trong bảng `audit_logs`: Không lưu dư thừa thông tin cá nhân không liên quan; nếu thao tác sửa đổi trường định danh nhạy cảm (như số CCCD), `old_value_json` và `new_value_json` chỉ lưu chuỗi đã che (`********1234`) kèm mã băm đối chứng.
+3. **Bảo vệ Bất biến ở Tầng Quyền Database:** Tài khoản PostgreSQL runtime của ứng dụng Spring Boot bị thu hồi quyền `UPDATE, DELETE, TRUNCATE` trên bảng `audit_logs` (chỉ có quyền `SELECT, INSERT`), kết hợp Trigger từ chối sửa/xóa trên các bảng sổ cái `credit_ledger` và `deposit_transactions`.
 
 ---
 
-## 3. Giám sát Sức khỏe & Đối soát Nội bộ (Monitoring & Health Checks)
+## 2. Xử lý Lỗi Chuẩn `RFC 7807 ProblemDetail` & Đối soát Sổ cái Đêm
 
-* **Readiness & Liveness Probes (`Spring Boot Actuator`):**
-  * `/actuator/health/liveness`: Xác nhận JVM và Web Server hoạt động bình thường.
-  * `/actuator/health/readiness`: Kiểm tra kết nối thực tế tới **PostgreSQL** (`SELECT 1`) và kiểm tra sự tồn tại của bucket riêng tư trên **MinIO / S3**. Chỉ mở `/actuator/health` cho hạ tầng kiểm tra, khóa mọi endpoint Actuator nhạy cảm khác.
-* **Kiểm tra Nhất quán Tài chính Định kỳ (Financial Integrity Sanity Check):**
-  * Một tác vụ kiểm toán đọc (read-only) chạy hàng đêm đối chiếu bất biến:
-    1. Với mọi `Invoice (ISSUED)`: `paid_amount == SUM(active PaymentAllocations) + SUM(applied CreditLedger entries)`.
-    2. Với mọi `TenantAccount`: `cached_credit_balance == SUM(signed CreditLedger entries)`.
-  * Nếu phát hiện bất kỳ độ lệch nào khác `0`, ghi log cảnh báo mức `CRITICAL` ngay lập tức để kiểm tra.
+* **Chuẩn trả lỗi:** Tập trung qua `@RestControllerAdvice` trả JSON theo `RFC 7807` (`type`, `title`, `status`, `detail`, `errorCode`, `correlationId`), không bao giờ lộ Stack Trace hay chi tiết bảng SQL.
+* **Đối soát Kế toán Đêm Chỉ Đọc (`NightlyFinancialIntegrityJob` — `ARCH-06`):**
+  * Chạy lúc `02:00 AM` hàng ngày trên kết nối Read-Only Transaction: kiểm tra `TotalSettled == CashAllocated + CreditApplied`, `OutstandingBalance == GrossTotal - TotalSettled`, và `CachedCreditBalance == SUM(CreditLedger.signed_amount)`.
+  * Nếu phát hiện bất kỳ sai số nào `!= 0`, nâng trạng thái `Feature Health (ledgerIntegrity)` sang `DEGRADED` và phát log cảnh báo `CRITICAL` — **tuyệt đối không tự động sửa đè hay chèn bút toán ngầm**.
 
 ---
 
-## 4. Kiến trúc Triển khai (Local Development vs Production Deployment)
+## 3. Kiến trúc Triển khai Local & Production
 
 ```mermaid
 flowchart LR
-    subgraph LocalDev["Local Development & CI (Docker Compose)"]
-        DevFrontend["Vite Dev Server / React Build (:5173)"]
-        DevBackend["Spring Boot App (:8080, profile=dev)"]
-        DevPG[("PostgreSQL 16 Container (:5432 + Volume)")]
-        DevMinIO[("MinIO Container (:9000 API / :9001 Console + Volume)")]
+    subgraph LocalCI["Local Dev & GitHub Actions CI (Docker Compose)"]
+        Vite["React + TS SPA (:5173)"]
+        BootDev["Spring Boot 4.1.3 (:8080, Java 21 Virtual Threads)"]
+        PgDev[("PostgreSQL 16 (:5432 + Volume + Healthcheck)")]
+        MinioDev[("MinIO (:9000 S3 API / :9001 Console + Private Bucket)")]
 
-        DevFrontend --> DevBackend
-        DevBackend --> DevPG
-        DevBackend --> DevMinIO
+        Vite --> BootDev
+        BootDev --> PgDev
+        BootDev --> MinioDev
     end
 
-    subgraph ProdEnv["Production Target (Single VPS / Cloud Container Platform)"]
-        ReverseProxy["Nginx / Cloud Load Balancer (HTTPS TLS 1.3, Rate Limit, Static SPA)"]
-        ProdBackend["Spring Boot Container (profile=prod, Non-root JVM 21)"]
-        ProdPG[("Managed PostgreSQL 16 (Automated Daily Backups & WAL)")]
-        ProdS3[("Private S3 / R2 / MinIO Bucket (Versioning Enabled)")]
+    subgraph Prod["Production Environment"]
+        Proxy["Nginx / Cloud Reverse Proxy (TLS 1.3, Rate Limit, Static SPA)"]
+        BootProd["Spring Boot 4.1.3 Container (Non-root JRE 21, profile=prod)"]
+        PgProd[("Managed PostgreSQL 16 (Daily Backup + PITR WAL)")]
+        S3Prod[("Private S3 / R2 / MinIO Bucket (Object Versioning ON)")]
 
-        ReverseProxy --> ProdBackend
-        ProdBackend --> ProdPG
-        ProdBackend --> ProdS3
+        Proxy --> BootProd
+        BootProd --> PgProd
+        BootProd --> S3Prod
     end
 ```
 
-### Quy tắc Quản lý Cấu hình & Bí mật (Configuration & Secrets Hygiene)
-1. **12-Factor Environment Variables:** Toàn bộ chuỗi kết nối DB, tài khoản MinIO/S3, `JWT_SECRET`, `VISION_AI_API_KEY`, `WEBHOOK_HMAC_SECRET` đều đọc từ biến môi trường.
-2. **Fail-Fast khi Thiếu Secret ở Production:** Ở profile `prod`, ứng dụng từ chối khởi động ngay lập tức nếu `JWT_SECRET` hoặc `WEBHOOK_HMAC_SECRET` bị bỏ trống hoặc dùng giá trị mẫu của môi trường `dev`.
-3. **Sao lưu & Phục hồi (Backup Strategy):**
-   * PostgreSQL: Sao lưu định kỳ hàng ngày (`pg_dump` / Managed Automated Snapshot) để bảo vệ sổ cái tài chính.
-   * Object Storage: Bật `Bucket Versioning` trên Production để bảo vệ tuyệt đối kho ảnh bằng chứng công tơ trước mọi thao tác xóa nhầm ở tầng hạ tầng.
+---
+
+## 4. Các Quyết định Kỹ thuật Mở Cần Xác nhận Trước/Trong Phase 3–4 (Deliverable 18)
+
+Các điểm dưới đây đã có phương án kiến trúc an toàn và không làm cản trở việc thiết kế ERD ở Phase 3, nhưng được ghi nhận minh bạch để chủ hệ thống lựa chọn cấu hình triển khai thực tế:
+
+| Mã | Quyết định Kỹ thuật Mở | Phương án Mặc định Kiến trúc Đã Chuẩn bị | Tác động & Thời điểm Cần Chốt |
+| :--- | :--- | :--- | :--- |
+| **`TD-01`** | **Nhà cung cấp Vision AI cụ thể khi chạy thật** (Gemini Vision vs OpenAI Vision vs Self-hosted OCR nội địa) | Cô lập hoàn toàn sau `VisionAiPort` kèm bộ xóa EXIF tự động (`ARCH-07`). Nếu chọn Cloud AI đặt máy chủ ngoài Việt Nam và xử lý dữ liệu liên quan cá nhân, đơn vị vận hành thực hiện đánh giá tác động chuyển dữ liệu xuyên biên giới trong 60 ngày theo *NĐ 356/2025/NĐ-CP*. | Chốt trước **Phase 4 / Milestone 2** (không ảnh hưởng Schema Phase 3). |
+| **`TD-02`** | **Cổng thông báo biến động ngân hàng đầu tiên triển khai** (SePay vs Casso vs Chỉ đối soát thủ công trước) | Kiến trúc `payment` đã thiết kế tách riêng Adapter cho cả **SePay** (`Apikey` + Polling `since_id` 3 req/s) và **Casso V2** (`HMAC-SHA512` + Polling `/v2/transactions`), kèm đối soát thủ công luôn sẵn sàng. | Chốt trước **Phase 4 / Milestone 3** (bảng DB ở Phase 3 hỗ trợ chung mọi `provider`). |
+| **`TD-03`** | **Quản lý khóa mã hóa `AES-256-GCM` cho trường số CCCD (`national_id_number`)** | Nạp khóa mã hóa đối xứng 256-bit kèm phiên bản khóa (`key_version`, hỗ trợ xoay khóa `key rotation`) từ biến môi trường / Secret Manager; cấm lưu khóa trong mã nguồn hay DB. | Cần chốt quy trình sao lưu khóa bí mật trước khi đưa lên **Production**. |
+| **`TD-04`** | **Chu kỳ chạy Polling đồng bộ bù giao dịch ngân hàng** | Mặc định chạy nền mỗi **10 phút/lần** (và có nút *"Đồng bộ ngay"* có Rate-limit cho Chủ trọ) đối với khu trọ bật tích hợp SePay/Casso để vừa vét giao dịch sót kịp thời vừa không chạm trần `3 req/s`. | Tinh chỉnh bằng cấu hình `application.yml` ở **Phase 4 / Milestone 3**. |
+
+---
+
+## 5. Đánh giá Cổng Phê duyệt Kiến trúc (Phase 2 Approval Gate Checklist)
+
+| Hạng mục Kiểm tra Cổng Phase 2 | Trạng thái | Tài liệu Chứng minh |
+| :--- | :---: | :--- |
+| 1. Chốt chính xác phiên bản Framework & thư viện đang còn hạn hỗ trợ OSS (`Spring Boot 4.1.3`, `Spring Modulith 2.1.1`, `Java 21`) | **ĐẠT** | `01-system-context.md` (Mục 1) |
+| 2. Tách 5 thành phần thanh toán, hỗ trợ đúng thực tế cả Webhook lẫn Polling của SePay & Casso | **ĐẠT** | `05-storage-and-integrations.md` (Mục 3) & `07-sequence-diagrams.md` (#6, #7) |
+| 3. Động cơ định mức & giá điện khớp *Luật Điện lực 2024*, *Thông tư 60/2025/TT-BCT*, không chia mù quáng `ContractOccupants`, không hard-code giá | **ĐẠT** | `05-storage-and-integrations.md` (Mục 4) & `04-business-rules.md` (`BR-22`, `BR-23`) |
+| 4. Thống nhất Sổ đăng ký 38 Quy tắc Nghiệp vụ (`BR-01` – `BR-38`) kèm ma trận truy vết đầy đủ | **ĐẠT** | `docs/business/04-business-rules.md` & `05-acceptance-tests.md` |
+| 5. Xử lý Vision AI bất đồng bộ có phục hồi qua PostgreSQL Outbox & thu hồi ảnh mồ côi 24h an toàn | **ĐẠT** | `05-storage-and-integrations.md` (Mục 1.3 & 2) |
+| 6. Liên kết ảnh bằng chứng dùng Khóa ngoại có kiểu (`ON DELETE RESTRICT`), bảo toàn ảnh gốc | **ĐẠT** | `05-storage-and-integrations.md` (Mục 1.2) |
+| 7. Tách biệt rõ 3 thực thể `Tenant`, `User` (login tùy chọn) và `TenantAccount` | **ĐẠT** | `04-security-and-multitenancy.md` (Mục 1) |
+| 8. Phương trình đối soát tài chính, quy ước dấu `CreditLedger` và ranh giới khiếu nại chặt chẽ toán học | **ĐẠT** | `03-component-design.md` (Mục 4) |
+| 9. Thứ tự khóa dòng xuyên thực thể + sắp xếp `UUID ASC` cùng thực thể + chính sách Retry hoàn chỉnh | **ĐẠT** | `03-component-design.md` (Mục 3) |
+| 10. Kiến trúc bảo vệ dữ liệu cá nhân theo *Luật 91/2025/QH15* & *Nghị định 356/2025/NĐ-CP* | **ĐẠT** | `04-security-and-multitenancy.md` (Mục 3) |
+| 11. Cưỡng chế ranh giới 9 module bằng `Spring Modulith` + `ArchUnit` & tách Health Probes 3 tầng | **ĐẠT** | `02-container-diagram.md` (Mục 2) & `03-component-design.md` (Mục 2) |
+| 12. Trọn bộ C4 (L1, L2, L3) và 12 Sequence Diagrams đồng bộ không mâu thuẫn | **ĐẠT** | `01`, `02`, `03` & `07-sequence-diagrams.md` |
