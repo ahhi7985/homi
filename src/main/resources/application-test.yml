@@ -8,6 +8,13 @@ spring:
 sbh:
   demo:
     enabled: false
+  security:
+    jwt:
+      issuer: smart-boarding-house-test
+      signing-key-base64: c2JoLXRlc3Qtb25seS1qd3Qtc2lnbmluZy1rZXktMzItYnl0ZXMtbG9uZy1zZWNyZXQ=
+      access-token-ttl: 15m
+      refresh-token-ttl: 7d
+      cookie-secure: false
   storage:
     endpoint: http://localhost:9000
     bucket: sbh-test-private
