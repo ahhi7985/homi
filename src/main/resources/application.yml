@@ -62,5 +62,11 @@ sbh:
     path-style-access: ${SBH_STORAGE_PATH_STYLE_ACCESS:true}
   security:
     cors-allowed-origins: ${SBH_CORS_ALLOWED_ORIGINS:http://localhost:5173}
+    jwt:
+      issuer: ${SBH_JWT_ISSUER:smart-boarding-house}
+      signing-key-base64: ${SBH_JWT_SIGNING_KEY_BASE64:c2JoLWRldi1vbmx5LWp3dC1zaWduaW5nLWtleS1jaGFuZ2UtaW4tcHJvZC0zMmJ5dGVzIQ==}
+      access-token-ttl: 15m
+      refresh-token-ttl: 7d
+      cookie-secure: ${SBH_JWT_COOKIE_SECURE:false}
   demo:
     enabled: ${SBH_DEMO_ENABLED:false}
