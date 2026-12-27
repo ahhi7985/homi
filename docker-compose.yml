@@ -1,0 +1,61 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: sbh-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${SBH_DB_NAME:-sbh_dev}
+      POSTGRES_USER: ${SBH_DB_MIGRATOR_USER:-sbh_migrator}
+      POSTGRES_PASSWORD: ${SBH_DB_MIGRATOR_PASSWORD:-sbh_dev_migrator_pw}
+    ports:
+      - "${SBH_DB_PORT:-5432}:5432"
+    volumes:
+      - sbh_postgres_data:/var/lib/postgresql/data
+      - ./infra/postgres/init-roles.sql:/docker-entrypoint-initdb.d/01-init-roles.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${SBH_DB_MIGRATOR_USER:-sbh_migrator} -d ${SBH_DB_NAME:-sbh_dev}"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+
+  minio:
+    image: minio/minio:latest
+    container_name: sbh-minio
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${SBH_STORAGE_ACCESS_KEY:-sbh_minio_dev}
+      MINIO_ROOT_PASSWORD: ${SBH_STORAGE_SECRET_KEY:-sbh_minio_dev_secret}
+    ports:
+      - "${SBH_MINIO_API_PORT:-9000}:9000"
+      - "${SBH_MINIO_CONSOLE_PORT:-9001}:9001"
+    volumes:
+      - sbh_minio_data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+
+  minio-init:
+    image: minio/mc:latest
+    container_name: sbh-minio-init
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      MINIO_ROOT_USER: ${SBH_STORAGE_ACCESS_KEY:-sbh_minio_dev}
+      MINIO_ROOT_PASSWORD: ${SBH_STORAGE_SECRET_KEY:-sbh_minio_dev_secret}
+      SBH_STORAGE_BUCKET: ${SBH_STORAGE_BUCKET:-sbh-private}
+    entrypoint: >
+      /bin/sh -c "
+      mc alias set local http://minio:9000 \"$${MINIO_ROOT_USER}\" \"$${MINIO_ROOT_PASSWORD}\" &&
+      mc mb --ignore-existing \"local/$${SBH_STORAGE_BUCKET}\" &&
+      mc anonymous set none \"local/$${SBH_STORAGE_BUCKET}\" &&
+      mc version enable \"local/$${SBH_STORAGE_BUCKET}\" || true
+      "
+    restart: "no"
+
+volumes:
+  sbh_postgres_data:
+  sbh_minio_data:

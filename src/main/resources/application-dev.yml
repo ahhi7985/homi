@@ -1,0 +1,11 @@
+spring:
+  jpa:
+    show-sql: false
+
+logging:
+  level:
+    com.sbh: DEBUG
+
+sbh:
+  demo:
+    enabled: true

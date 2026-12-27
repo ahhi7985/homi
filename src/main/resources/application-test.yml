@@ -1,0 +1,16 @@
+spring:
+  flyway:
+    enabled: true
+  jpa:
+    hibernate:
+      ddl-auto: validate
+
+sbh:
+  demo:
+    enabled: false
+  storage:
+    endpoint: http://localhost:9000
+    bucket: sbh-test-private
+    access-key: test-key
+    secret-key: test-secret
+    path-style-access: true

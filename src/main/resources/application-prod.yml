@@ -1,0 +1,17 @@
+spring:
+  jpa:
+    show-sql: false
+  flyway:
+    # In production, migrations should be run by the dedicated migrator role / pipeline
+    enabled: ${SBH_PROD_FLYWAY_AUTO:false}
+
+logging:
+  level:
+    root: INFO
+    com.sbh: INFO
+
+sbh:
+  storage:
+    path-style-access: ${SBH_STORAGE_PATH_STYLE_ACCESS:false}
+  demo:
+    enabled: false
