@@ -12,11 +12,50 @@ Dự án được phát triển theo nguyên tắc: **Business Correctness → A
 - [x] **Phase 2 — System Architecture & Sensitive Data Decisions** (`docs/architecture/`)
 - [x] **Phase 3 — PostgreSQL ERD & Flyway Migrations** (`docs/database/`, `src/main/resources/db/migration/`)
 - [ ] **Phase 4 — Walking Skeleton & Vertical Slice Development**
-  - Milestone 0: Docker Compose (`PostgreSQL` + `MinIO`), Spring Boot Foundation, GitHub Actions CI
-  - Milestone 1: Authentication, Multi-tenancy, Boarding House, Room & Contract Lifecycle
-  - Milestone 2: Meter Installation, Photo Upload, Vision AI Adapter, Anomaly & Maker–Checker
-  - Milestone 3: Immutable Invoicing, Legal Electricity Rules, VietQR Webhook, Credit & Deposit Ledgers
-  - Milestone 4: Isolated 1-Click Recruiter Demo & End-to-End Security/Financial Verification
+  - [x] Milestone 0: Docker Compose (`PostgreSQL 16` + `MinIO`), Spring Boot `4.1.3` Foundation, React/TS Shell, GitHub Actions CI
+  - [ ] Milestone 1: Authentication, Multi-tenancy, Boarding House, Room, Contract & Maintenance Lifecycle
+  - [ ] Milestone 2: Meter Installation, Photo Upload, Vision AI Adapter, Anomaly & Maker–Checker
+  - [ ] Milestone 3: Immutable Invoicing, Legal Electricity Rules, VietQR Webhook, Credit & Deposit Ledgers
+  - [ ] Milestone 4: Isolated 1-Click Recruiter Demo & End-to-End Security/Financial Verification
+
+---
+
+## Hướng dẫn Chạy Cục bộ (Local Development — Milestone 0)
+
+### 1. Yêu cầu môi trường
+- **Docker Desktop** (chạy `PostgreSQL 16` và `MinIO`)
+- **Java 21 LTS (Temurin)** & **Maven 3.9+**
+- **Node.js 22 LTS** & **npm**
+
+### 2. Khởi tạo biến môi trường & hạ tầng Docker
+```bash
+cp .env.example .env
+docker compose up -d
+```
+- **PostgreSQL 16:** `localhost:5432` (tự tạo runtime role `sbh_app` qua `infra/postgres/init-roles.sql`)
+- **MinIO S3 API:** `http://localhost:9000` (bucket riêng tư `sbh-private` do `minio-init` tự tạo)
+- **MinIO Console:** `http://localhost:9001`
+
+### 3. Chạy Backend (Spring Boot `4.1.3`, Flyway `12.4.0`, `ddl-auto=validate`)
+```bash
+mvn spring-boot:run -Dspring-boot.run.profiles=dev
+```
+- Health & Readiness: `http://localhost:8080/actuator/health/readiness`
+- System Ping: `http://localhost:8080/api/v1/system/ping`
+
+### 4. Chạy Frontend (React + TypeScript + Vite)
+```bash
+cd frontend
+npm install
+npm run dev
+```
+- Mở trình duyệt tại: `http://localhost:5173`
+
+### 5. Chạy toàn bộ kiểm thử tự động
+```bash
+mvn -B test
+cd frontend && npm run typecheck && npm run build
+```
 
 ---
 

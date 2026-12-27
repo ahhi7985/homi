@@ -1,0 +1,48 @@
+name: CI - Backend, Migrations & Frontend
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches:
+      - main
+      - 'phase-4/**'
+
+jobs:
+  backend:
+    name: Backend (Java 21, Spring Boot 4.1.3, Flyway & Testcontainers)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 21 LTS (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: 'maven'
+
+      - name: Build & Run Unit + Integration + ArchUnit + Modulith Tests
+        run: mvn -B test
+
+  frontend:
+    name: Frontend (React + TypeScript + Vite)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22 LTS
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install Dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Typecheck & Production Build
+        run: npm run typecheck && npm run build

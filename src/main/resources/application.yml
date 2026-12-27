@@ -1,0 +1,66 @@
+spring:
+  application:
+    name: smart-boarding-house
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    url: ${SBH_DB_URL:jdbc:postgresql://localhost:5432/sbh_dev}
+    username: ${SBH_DB_APP_USER:sbh_migrator}
+    password: ${SBH_DB_APP_PASSWORD:sbh_dev_migrator_pw}
+    hikari:
+      maximum-pool-size: 10
+      minimum-idle: 2
+      connection-timeout: 5000
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    user: ${SBH_DB_MIGRATOR_USER:${spring.datasource.username}}
+    password: ${SBH_DB_MIGRATOR_PASSWORD:${spring.datasource.password}}
+  servlet:
+    multipart:
+      max-file-size: 25MB
+      max-request-size: 26MB
+
+server:
+  port: ${SERVER_PORT:8080}
+  error:
+    include-message: never
+    include-stacktrace: never
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: when_authorized
+      probes:
+        enabled: true
+      group:
+        liveness:
+          include: livenessState
+        readiness:
+          include: readinessState,db
+
+logging:
+  pattern:
+    console: "%d{yyyy-MM-dd'T'HH:mm:ss.SSSXXX} %-5level [%X{correlationId:-none}] %logger{36} - %msg%n"
+
+sbh:
+  storage:
+    endpoint: ${SBH_STORAGE_ENDPOINT:http://localhost:9000}
+    region: ${SBH_STORAGE_REGION:ap-southeast-1}
+    bucket: ${SBH_STORAGE_BUCKET:sbh-private}
+    access-key: ${SBH_STORAGE_ACCESS_KEY:sbh_minio_dev}
+    secret-key: ${SBH_STORAGE_SECRET_KEY:sbh_minio_dev_secret}
+    path-style-access: ${SBH_STORAGE_PATH_STYLE_ACCESS:true}
+  security:
+    cors-allowed-origins: ${SBH_CORS_ALLOWED_ORIGINS:http://localhost:5173}
+  demo:
+    enabled: ${SBH_DEMO_ENABLED:false}
