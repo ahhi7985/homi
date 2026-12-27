@@ -3,7 +3,7 @@ name: Verify Phase 3 PostgreSQL & Flyway Migrations
 on:
   pull_request:
     paths:
-      - 'src/main/resources/db/migration/**'
+      - 'backend/src/main/resources/db/migration/**'
       - 'docs/database/**'
       - '.github/workflows/verify-phase3-migrations.yml'
   push:
@@ -80,7 +80,7 @@ jobs:
                     <user>sbh_migrator</user>
                     <password>sbh_ci_ephemeral_pw</password>
                     <locations>
-                      <location>filesystem:${user.dir}/src/main/resources/db/migration</location>
+                      <location>filesystem:${user.dir}/backend/src/main/resources/db/migration</location>
                     </locations>
                   </configuration>
                 </plugin>
