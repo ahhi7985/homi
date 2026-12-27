@@ -14,6 +14,10 @@ import org.springframework.security.oauth2.jwt.JwtEncoder;
 import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
 import org.springframework.stereotype.Service;
 
+/**
+ * Tạo Access Token (JWT HS256), sinh chuỗi Refresh Token ngẫu nhiên an toàn (256-bit)
+ * và băm SHA-256 trước khi lưu vào bảng refresh_tokens (không bao giờ lưu token thô trong DB).
+ */
 @Service
 public class JwtTokenService {
 

@@ -7,8 +7,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Coordinates atomic Landlord onboarding across `identity` and `property`
- * without introducing any circular dependency between business modules.
+ * Lớp điều phối Use-Case Đăng ký Chủ trọ:
+ * Tạo nguyên tử cả 2 bản ghi `users` (module identity) và `landlords` (module property)
+ * trong CÙNG MỘT transaction, giữ cho sơ đồ phụ thuộc giữa các module không bị vòng lặp.
  */
 @Service
 public class RegisterLandlordUseCase {

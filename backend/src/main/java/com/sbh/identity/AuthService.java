@@ -10,6 +10,13 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+/**
+ * Service xử lý toàn bộ nghiệp vụ xác thực (module identity):
+ * - createUser(): chuẩn hóa email chữ thường, kiểm tra trùng, băm mật khẩu bằng BCrypt(12).
+ * - login(): kiểm tra mật khẩu, tự khóa tài khoản 15 phút nếu sai liên tiếp 5 lần.
+ * - refresh(): khóa dòng DB (FOR UPDATE), xoay vòng token và phát hiện dùng lại token cũ (Reuse Detection).
+ * - logout(): thu hồi cả phiên (RefreshTokenFamily) để token cũ không thể dùng lại.
+ */
 @Service
 public class AuthService {
 
@@ -99,7 +106,8 @@ public class AuthService {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Session has been revoked");
         }
 
-        // Reuse Detection (ARCH-10): presenting an already-rotated token compromises the entire session family!
+        // Phát hiện đánh cắp token (ARCH-10): nếu một token ĐÃ DÙNG bị gửi lại lần 2,
+        // lập tức thu hồi TOÀN BỘ gia đình token của phiên đó để đá kẻ gian ra ngoài.
         if (token.getUsedAt() != null) {
             family.revoke(RefreshTokenFamily.FamilyStatus.REVOKED_REUSE_DETECTED, "TOKEN_REUSE_DETECTED", now);
             familyRepository.save(family);

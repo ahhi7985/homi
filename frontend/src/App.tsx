@@ -11,6 +11,10 @@ import {
 
 type Mode = "login" | "register";
 
+// Màn hình chính [M1-01] (Xác thực):
+// - Khi chưa đăng nhập: cho phép chuyển tab Đăng nhập / Đăng ký Chủ trọ.
+// - Khi đã đăng nhập: giữ Access Token trong memory (React state, KHÔNG lưu localStorage)
+//   và cung cấp nút kiểm tra /api/v1/auth/me, xoay vòng Refresh Token và Đăng xuất.
 export function App() {
   const [mode, setMode] = useState<Mode>("login");
   const [session, setSession] = useState<AuthTokenResponse | null>(null);

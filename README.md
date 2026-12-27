@@ -20,7 +20,30 @@ Dự án được phát triển theo nguyên tắc: **Business Correctness → A
 
 ---
 
-## Hướng dẫn Chạy Cục bộ (Local Development — Milestone 0)
+## Cấu trúc Thư mục Dự án
+
+```text
+smart-boarding-house/
+├── backend/              # Java 21 + Spring Boot 4.1.3 (mở bằng IntelliJ IDEA)
+│   ├── pom.xml
+│   └── src/
+│       ├── main/java/com/sbh/
+│       │   ├── identity/       # Xác thực: User, JWT, Refresh Token Rotation
+│       │   ├── property/       # Chủ trọ, Khu trọ, Phòng, Đồng hồ
+│       │   ├── media/          # Lưu trữ ảnh riêng tư (MinIO / S3)
+│       │   ├── orchestration/  # Điều phối Use-Case giữa nhiều module
+│       │   └── shared/         # Bảo mật, Xử lý lỗi RFC 7807, Correlation ID
+│       ├── main/resources/db/migration/V1__init_schema.sql
+│       └── test/java/com/sbh/
+├── frontend/             # React 19 + TypeScript + Vite (mở bằng VS Code)
+│   ├── package.json
+│   └── src/
+├── docs/                 # Tài liệu Nghiệp vụ, Kiến trúc & Database (Phase 1–3)
+├── infra/postgres/       # Script khởi tạo role PostgreSQL `sbh_app`
+└── docker-compose.yml    # Chạy PostgreSQL 16 + MinIO cục bộ
+```
+
+## Hướng dẫn Chạy Cục bộ (Local Development)
 
 ### 1. Yêu cầu môi trường
 - **Docker Desktop** (chạy `PostgreSQL 16` và `MinIO`)
@@ -38,6 +61,7 @@ docker compose up -d
 
 ### 3. Chạy Backend (Spring Boot `4.1.3`, Flyway `12.4.0`, `ddl-auto=validate`)
 ```bash
+cd backend
 mvn spring-boot:run -Dspring-boot.run.profiles=dev
 ```
 - Health & Readiness: `http://localhost:8080/actuator/health/readiness`
@@ -53,8 +77,8 @@ npm run dev
 
 ### 5. Chạy toàn bộ kiểm thử tự động
 ```bash
-mvn -B test
-cd frontend && npm run typecheck && npm run build
+cd backend && mvn -B test
+cd ../frontend && npm run typecheck && npm run build
 ```
 
 ---

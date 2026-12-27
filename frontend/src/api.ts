@@ -20,6 +20,9 @@ export interface ProblemDetail {
   errors?: Record<string, string>;
 }
 
+// Lớp gọi API dùng chung cho Frontend:
+// - `credentials: "include"` giúp trình duyệt tự gửi/nhận Refresh Token trong HttpOnly cookie.
+// - `parseError()` đọc lỗi chuẩn RFC 7807 (ProblemDetail) từ Backend để hiển thị thông báo dễ hiểu.
 export const API_BASE_URL =
   import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8080";
 

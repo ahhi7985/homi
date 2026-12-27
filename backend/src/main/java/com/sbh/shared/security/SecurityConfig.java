@@ -28,10 +28,10 @@ import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 /**
- * Stateless JWT Resource Server security configuration:
- * - Access Token: short-lived HS256 JWT (15m) carrying sub, role, isDemo claims.
- * - Refresh Token: opaque random token stored strictly as SHA-256 hash in DB (HttpOnly cookie).
- * - Public routes restricted to health probes, system ping, and auth endpoints.
+ * Cấu hình bảo mật trung tâm (Spring Security 7 — Stateless JWT Resource Server):
+ * - Access Token: JWT ngắn hạn (15 phút, ký HS256) chứa sub (userId), role, isDemo.
+ * - Refresh Token: chuỗi ngẫu nhiên dài hạn (7 ngày), chỉ lưu mã băm SHA-256 trong DB và gửi qua HttpOnly cookie.
+ * - Mặc định chặn toàn bộ API (anyRequest().authenticated()), chỉ mở công khai health check & các API đăng nhập/đăng ký.
  */
 @Configuration
 @EnableWebSecurity
