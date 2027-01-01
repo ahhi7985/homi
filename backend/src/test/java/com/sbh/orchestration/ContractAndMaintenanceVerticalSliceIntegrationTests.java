@@ -77,7 +77,7 @@ class ContractAndMaintenanceVerticalSliceIntegrationTests {
                 .uri("/api/v1/boarding-houses")
                 .header(HttpHeaders.AUTHORIZATION, authHeader)
                 .contentType(MediaType.APPLICATION_JSON)
-                .body(Map.of("code", "NT-M1", "name", "Nha Tro M1", "address", "Da Nang"))
+                .body(Map.of("code", "NT-M1", "name", "Nha Tro M1", "addressLine", "123 Le Loi, Da Nang"))
                 .retrieve()
                 .body(Map.class);
         String bhId = (String) bh.get("id");
