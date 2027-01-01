@@ -2,10 +2,12 @@ import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import {
   BoardingHouse,
   Contract,
+  ContractStatus,
   CreditLedgerEntry,
   DepositTransaction,
   Invoice,
   MaintenanceRequest,
+  MaintenanceStatus,
   MeterReading,
   Room,
   RoomStatus,
@@ -62,30 +64,99 @@ interface HomiWorkspaceProps {
 }
 
 const COLOR_PRESETS = [
-  { name: "Xanh dương 5F", hex: "#2563eb" },
+  { name: "Xanh dương", hex: "#2563eb" },
   { name: "Xanh ngọc", hex: "#0f766e" },
-  { name: "Xanh lá", hex: "#16a34a" },
-  { name: "Chàm", hex: "#4f46e5" },
+  { name: "Xanh lá", hex: "#15803d" },
+  { name: "Xanh chàm", hex: "#4f46e5" },
   { name: "Tím", hex: "#7c3aed" },
-  { name: "Cam đất", hex: "#d97706" },
-  { name: "Đỏ san hô", hex: "#dc2626" },
-  { name: "Đen tối giản", hex: "#18181b" },
+  { name: "Cam", hex: "#d97706" },
+  { name: "Đỏ", hex: "#dc2626" },
+  { name: "Đen", hex: "#18181b" },
 ];
 
 const formatVnd = (val: number) =>
   new Intl.NumberFormat("vi-VN").format(Math.round(val)) + " ₫";
 
-const ROOM_STATUS_LABEL: Record<RoomStatus, { text: string; pill: string }> = {
+// Chuyển toàn bộ trạng thái hệ thống sang tiếng Việt tự nhiên, dễ hiểu cho chủ trọ
+const ROOM_STATUS_VI: Record<RoomStatus, { text: string; pill: string }> = {
   AVAILABLE: { text: "Phòng trống", pill: "gray" },
   OCCUPIED: { text: "Đang thuê", pill: "green" },
-  MAINTENANCE: { text: "Đang bảo trì", pill: "amber" },
+  MAINTENANCE: { text: "Đang sửa", pill: "amber" },
+};
+
+const CONTRACT_STATUS_VI: Record<ContractStatus, { text: string; pill: string }> = {
+  DRAFT: { text: "Bản nháp", pill: "blue" },
+  ACTIVE: { text: "Đang hiệu lực", pill: "green" },
+  ENDED: { text: "Đã kết thúc", pill: "gray" },
+  TERMINATED: { text: "Đã chấm dứt", pill: "gray" },
+};
+
+const PAYMENT_STATUS_VI: Record<string, { text: string; pill: string }> = {
+  PAID: { text: "Đã đóng đủ", pill: "green" },
+  PARTIALLY_PAID: { text: "Đóng một phần", pill: "amber" },
+  UNPAID: { text: "Chưa đóng", pill: "red" },
+};
+
+const READING_STATUS_VI: Record<string, { text: string; pill: string }> = {
+  SUBMITTED: { text: "Vừa gửi ảnh", pill: "gray" },
+  AI_VERIFIED: { text: "AI đọc rõ nét", pill: "blue" },
+  PENDING_REVIEW: { text: "Cần kiểm tra lại", pill: "amber" },
+  APPROVED: { text: "Đã chốt số", pill: "green" },
+};
+
+const MAINT_CATEGORY_VI: Record<string, string> = {
+  ELECTRICAL: "Điện",
+  PLUMBING: "Nước",
+  APPLIANCE: "Thiết bị",
+  STRUCTURAL: "Cửa / Tường",
+  OTHER: "Khác",
+};
+
+const MAINT_PRIORITY_VI: Record<string, { text: string; pill: string }> = {
+  EMERGENCY: { text: "Khẩn cấp", pill: "red" },
+  URGENT: { text: "Gấp", pill: "amber" },
+  NORMAL: { text: "Bình thường", pill: "blue" },
+  LOW: { text: "Thấp", pill: "gray" },
+};
+
+const MAINT_STATUS_VI: Record<MaintenanceStatus, string> = {
+  SUBMITTED: "Mới gửi",
+  ACKNOWLEDGED: "Đã tiếp nhận",
+  IN_PROGRESS: "Đang sửa",
+  WAITING_PARTS: "Chờ linh kiện",
+  WAITING_TENANT: "Chờ hẹn khách",
+  RESOLVED: "Đã sửa xong",
+  CLOSED: "Hoàn tất",
+  REJECTED: "Từ chối",
+  CANCELLED: "Đã hủy",
+};
+
+const DEPOSIT_TYPE_VI: Record<string, string> = {
+  INITIAL_COLLECTION: "Thu tiền cọc",
+  ADDITIONAL_COLLECTION: "Thu thêm cọc",
+  DEDUCTION_DAMAGE: "Khấu trừ hư hại",
+  DEDUCTION_UNPAID_INVOICE: "Trừ nợ hóa đơn",
+  REFUND_TO_TENANT: "Hoàn cọc cho khách",
+};
+
+const CREDIT_TYPE_VI: Record<string, string> = {
+  PAYMENT_OVERPAYMENT_CREDIT: "Tiền đóng dư",
+  INVOICE_ADJUSTMENT_CREDIT: "Hoàn giảm hóa đơn",
+  CREDIT_APPLIED_TO_INVOICE: "Trừ vào hóa đơn sau",
+  CREDIT_REFUND: "Hoàn tiền cho khách",
+};
+
+const TARIFF_METHOD_VI: Record<string, string> = {
+  REGULATED_RENTAL_ELECTRICITY: "Điện bậc thang theo quy định",
+  PROGRESSIVE_TIERED: "Lũy tiến theo bậc",
+  FLAT: "Đồng giá",
+  WATER_FLAT: "Nước đồng giá",
+  WATER_TIERED: "Nước theo bậc",
 };
 
 /**
- * Không gian làm việc chính của Homi — tái hiện chuẩn bố cục & trải nghiệm 5F:
- * - Sidebar gom nhóm (Tổng quan, Vận hành, Khách thuê, Sửa chữa, Cài đặt) + nút thu gọn.
- * - Topbar: Breadcrumb, Tìm nhanh (Ctrl/⌘K), Chuông thông báo, Menu cá nhân (Sáng/Tối, Cỡ chữ, 8 Màu, Chế độ đơn giản).
- * - Kết nối 100% API thật của Backend Homi (M0–M4) kèm Cổng khách thuê xem nhanh.
+ * Giao diện làm việc chính của Homi:
+ * - Chữ to rõ, tương phản cao, 100% tiếng Việt đời thường, lược bỏ toàn bộ thuật ngữ kỹ thuật/học thuật.
  */
 export function HomiWorkspace({
   accessToken,
@@ -101,13 +172,11 @@ export function HomiWorkspace({
   const [fontSize, setFontSize] = useState<"sm" | "md" | "lg">("md");
   const [primaryColor, setPrimaryColor] = useState("#2563eb");
 
-  // Popovers & Command Palette
   const [showQuickSearch, setShowQuickSearch] = useState(false);
   const [quickQuery, setQuickQuery] = useState("");
   const [showNotifPopover, setShowNotifPopover] = useState(false);
   const [showUserMenu, setShowUserMenu] = useState(false);
 
-  // Dữ liệu lõi từ Backend
   const [houses, setHouses] = useState<BoardingHouse[]>([]);
   const [selectedHouseId, setSelectedHouseId] = useState<string>(initialHouseId ?? "");
   const [rooms, setRooms] = useState<Room[]>([]);
@@ -117,18 +186,15 @@ export function HomiWorkspace({
   const [maintenanceList, setMaintenanceList] = useState<MaintenanceRequest[]>([]);
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [latestReading, setLatestReading] = useState<MeterReading | null>(null);
-  const [activeInstallationId, setActiveInstallationId] = useState<string>("");
   const [creditLedger, setCreditLedger] = useState<CreditLedgerEntry[]>([]);
   const [selectedDeposits, setSelectedDeposits] = useState<{ contractCode: string; items: DepositTransaction[] } | null>(null);
 
-  // Trạng thái UI phụ
   const [roomViewMode, setRoomViewMode] = useState<"grid" | "list">("grid");
   const [roomFilter, setRoomFilter] = useState<RoomStatus | "ALL">("ALL");
   const [toast, setToast] = useState<{ type: "ok" | "err"; text: string } | null>(null);
   const [emergencyNotice, setEmergencyNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  // Form states
   const [houseForm, setHouseForm] = useState({ code: "", name: "", addressLine: "", emergencyContactPhone: "" });
   const [roomForm, setRoomForm] = useState({ code: "", floorLabel: "Tầng 1", baseMonthlyRent: "3000000", maxOccupants: "2" });
   const [tenantForm, setTenantForm] = useState({ fullName: "", phone: "", nationalId: "" });
@@ -152,7 +218,6 @@ export function HomiWorkspace({
     reportedPriority: "EMERGENCY" as "EMERGENCY" | "URGENT" | "NORMAL" | "LOW",
   });
 
-  // Đồng bộ Theme, Cỡ chữ và 8 Màu chủ đạo vào DOM
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
     document.documentElement.setAttribute("data-font", fontSize);
@@ -160,7 +225,6 @@ export function HomiWorkspace({
     document.documentElement.style.setProperty("--primary-hover", primaryColor);
   }, [theme, fontSize, primaryColor]);
 
-  // Phím tắt Ctrl+K / ⌘K mở Tìm nhanh giống 5F
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
@@ -177,7 +241,6 @@ export function HomiWorkspace({
     window.setTimeout(() => setToast(null), 5000);
   };
 
-  // Tải toàn bộ Khu trọ & Khách thuê
   const loadCoreData = useCallback(async () => {
     try {
       const [bhList, tenantList] = await Promise.all([
@@ -190,11 +253,10 @@ export function HomiWorkspace({
         setSelectedHouseId(bhList[0].id);
       }
     } catch (err) {
-      notify("err", err instanceof Error ? err.message : "Lỗi tải danh sách khu trọ");
+      notify("err", err instanceof Error ? err.message : "Không tải được danh sách khu trọ");
     }
   }, [accessToken, selectedHouseId]);
 
-  // Tải dữ liệu chi tiết theo Khu trọ đang chọn
   const loadHouseDetails = useCallback(
     async (houseId: string) => {
       if (!houseId) return;
@@ -210,7 +272,6 @@ export function HomiWorkspace({
         setContracts(contractList);
         setMaintenanceList(maintList);
 
-        // Nếu vừa vào từ 1-Click Demo và có sẵn invoiceId, hiển thị thẻ hóa đơn mẫu để thao tác ngay
         if (initialPendingInvoiceId && invoices.length === 0 && contractList.length > 0) {
           const activeC = contractList[0];
           setInvoices([
@@ -220,19 +281,19 @@ export function HomiWorkspace({
               roomId: activeC.roomId,
               contractId: activeC.id,
               tenantAccountId: activeC.tenantAccountId,
-              invoiceNumber: "INV-DEMO-01",
+              invoiceNumber: "HD-MAU-01",
               originalGrossTotal: 3450000,
               postedCreditNotes: 0,
               cashAllocated: 0,
               creditApplied: 0,
               invoiceStatus: "ISSUED",
               paymentStatus: "UNPAID",
-              vietqrReference: "SBHDEMO01",
+              vietqrReference: "HOMI01",
             },
           ]);
         }
       } catch (err) {
-        notify("err", err instanceof Error ? err.message : "Lỗi tải chi tiết khu trọ");
+        notify("err", err instanceof Error ? err.message : "Không tải được dữ liệu khu trọ");
       }
     },
     [accessToken, initialPendingInvoiceId, invoices.length]
@@ -268,8 +329,6 @@ export function HomiWorkspace({
     [rooms, roomFilter]
   );
 
-  // --- Handlers nghiệp vụ thật nối Backend ---
-
   async function handleCreateHouse(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
@@ -288,7 +347,7 @@ export function HomiWorkspace({
       setSelectedHouseId(created.id);
       notify("ok", `Đã tạo khu trọ "${created.name}"`);
     } catch (err) {
-      notify("err", err instanceof Error ? err.message : "Lỗi tạo khu trọ");
+      notify("err", err instanceof Error ? err.message : "Không tạo được khu trọ");
     } finally {
       setBusy(false);
     }
@@ -307,9 +366,9 @@ export function HomiWorkspace({
       });
       setRoomForm({ code: "", floorLabel: "Tầng 1", baseMonthlyRent: "3000000", maxOccupants: "2" });
       await loadHouseDetails(selectedHouseId);
-      notify("ok", "Đã thêm phòng mới vào khu trọ");
+      notify("ok", "Đã thêm phòng mới");
     } catch (err) {
-      notify("err", err instanceof Error ? err.message : "Lỗi thêm phòng");
+      notify("err", err instanceof Error ? err.message : "Không thêm được phòng");
     } finally {
       setBusy(false);
     }
@@ -320,9 +379,9 @@ export function HomiWorkspace({
     try {
       await changeRoomStatus(accessToken, room.id, nextStatus);
       await loadHouseDetails(selectedHouseId);
-      notify("ok", `Đã chuyển phòng ${room.code} sang ${ROOM_STATUS_LABEL[nextStatus].text}`);
+      notify("ok", `Phòng ${room.code} đã chuyển sang ${ROOM_STATUS_VI[nextStatus].text}`);
     } catch (err) {
-      notify("err", err instanceof Error ? err.message : "Không thể đổi trạng thái phòng");
+      notify("err", err instanceof Error ? err.message : "Không đổi được trạng thái phòng");
     } finally {
       setBusy(false);
     }
@@ -339,9 +398,9 @@ export function HomiWorkspace({
       });
       setTenantForm({ fullName: "", phone: "", nationalId: "" });
       await loadCoreData();
-      notify("ok", "Đã tạo hồ sơ khách thuê (CCCD đã mã hóa AES-256-GCM)");
+      notify("ok", "Đã lưu thông tin khách thuê");
     } catch (err) {
-      notify("err", err instanceof Error ? err.message : "Lỗi tạo khách thuê");
+      notify("err", err instanceof Error ? err.message : "Không lưu được khách thuê");
     } finally {
       setBusy(false);
     }
@@ -360,9 +419,9 @@ export function HomiWorkspace({
         agreedDepositAmount: Number(contractForm.agreedDepositAmount),
       });
       await loadHouseDetails(selectedHouseId);
-      notify("ok", "Đã tạo hợp đồng nháp (DRAFT) — bấm Kích hoạt để bàn giao nhận phòng");
+      notify("ok", "Đã tạo hợp đồng nháp — bấm Nhận phòng để bắt đầu cho thuê");
     } catch (err) {
-      notify("err", err instanceof Error ? err.message : "Lỗi tạo hợp đồng");
+      notify("err", err instanceof Error ? err.message : "Không tạo được hợp đồng");
     } finally {
       setBusy(false);
     }
@@ -373,12 +432,12 @@ export function HomiWorkspace({
     try {
       await activateContract(accessToken, c.id, {
         moveInAt: new Date(Date.now() - 3600_000).toISOString(),
-        notes: "Bàn giao nhận phòng qua Homi",
+        notes: "Bàn giao nhận phòng",
       });
       await loadHouseDetails(selectedHouseId);
-      notify("ok", `Hợp đồng ${c.contractCode} đã ACTIVE, phòng chuyển Đang thuê & đã ghi sổ cọc`);
+      notify("ok", `Đã bàn giao nhận phòng cho hợp đồng ${c.contractCode}`);
     } catch (err) {
-      notify("err", err instanceof Error ? err.message : "Lỗi kích hoạt hợp đồng");
+      notify("err", err instanceof Error ? err.message : "Không thể kích hoạt hợp đồng");
     } finally {
       setBusy(false);
     }
@@ -392,12 +451,12 @@ export function HomiWorkspace({
         damageDeductionAmount: 0,
         refundRemainingDeposit: true,
         targetRoomStatus: "AVAILABLE",
-        reason: "Thanh lý hợp đồng và hoàn cọc qua Homi",
+        reason: "Thanh lý hợp đồng và hoàn cọc",
       });
       await loadHouseDetails(selectedHouseId);
-      notify("ok", `Đã thanh lý ${c.contractCode}, hoàn đủ tiền cọc và trả phòng về Trống`);
+      notify("ok", `Đã trả phòng & hoàn đủ cọc cho hợp đồng ${c.contractCode}`);
     } catch (err) {
-      notify("err", err instanceof Error ? err.message : "Lỗi trả phòng");
+      notify("err", err instanceof Error ? err.message : "Không thể trả phòng");
     } finally {
       setBusy(false);
     }
@@ -408,25 +467,23 @@ export function HomiWorkspace({
       const items = await listDeposits(accessToken, c.id);
       setSelectedDeposits({ contractCode: c.contractCode, items });
     } catch (err) {
-      notify("err", err instanceof Error ? err.message : "Lỗi tải sổ cái cọc");
+      notify("err", err instanceof Error ? err.message : "Không tải được lịch sử tiền cọc");
     }
   }
 
   async function handleRunFullMeterAiDemo(e: FormEvent) {
     e.preventDefault();
     if (!selectedHouseId || !meterForm.roomId) {
-      notify("err", "Vui lòng chọn phòng cần lắp đồng hồ & chốt số AI");
+      notify("err", "Vui lòng chọn phòng cần ghi điện");
       return;
     }
     setBusy(true);
     try {
-      // 1. Tải ảnh mẫu lên Media Module (tính SHA-256 ở Backend)
       const img = await uploadOriginalImage(
         accessToken,
         "image/jpeg",
         btoa("homi-meter-photo-" + Date.now())
       );
-      // 2. Đăng ký đồng hồ & lắp vào phòng
       const meter = await registerMeter(accessToken, selectedHouseId, {
         meterType: "ELECTRICITY",
         serialNumber: meterForm.serialNumber.trim() + "-" + String(Date.now()).slice(-4),
@@ -435,10 +492,8 @@ export function HomiWorkspace({
         meterId: meter.id,
         initialReading: Number(meterForm.initialReading),
         initialPhotoImageId: img.id,
-        installReason: "Lắp đặt đồng hồ điện qua Homi",
+        installReason: "Gắn đồng hồ điện",
       });
-      setActiveInstallationId(inst.id);
-      // 3. Nộp ảnh chốt số kỳ này & chạy Vision AI Outbox
       const todayFirst = new Date().toISOString().slice(0, 7) + "-01";
       const reading = await submitReading(accessToken, {
         meterInstallationId: inst.id,
@@ -450,12 +505,10 @@ export function HomiWorkspace({
         simulatedConfidence: Number(meterForm.simulatedAiConfidence),
       });
       setLatestReading(aiChecked);
-      notify(
-        "ok",
-        `Vision AI hoàn tất: ${aiChecked.effectiveReadingValue} kWh (Độ tin cậy ${aiChecked.aiConfidence}) -> ${aiChecked.status}`
-      );
+      const statusText = READING_STATUS_VI[aiChecked.status]?.text ?? aiChecked.status;
+      notify("ok", `AI đã đọc xong: ${aiChecked.effectiveReadingValue} kWh (${statusText})`);
     } catch (err) {
-      notify("err", err instanceof Error ? err.message : "Lỗi quy trình chốt số Vision AI");
+      notify("err", err instanceof Error ? err.message : "Không thể ghi chỉ số điện");
     } finally {
       setBusy(false);
     }
@@ -467,12 +520,12 @@ export function HomiWorkspace({
     try {
       const approved = await approveReading(accessToken, latestReading.id, {
         approvedValue: latestReading.effectiveReadingValue ?? Number(meterForm.simulatedAiValue),
-        manualOverrideReason: "Chủ trọ đã đối chiếu ảnh gốc rõ nét (Maker-Checker)",
+        manualOverrideReason: "Chủ trọ đã kiểm tra ảnh đồng hồ",
       });
       setLatestReading(approved);
-      notify("ok", "Đã duyệt chỉ số chính thức (APPROVED) và ghi nhận AuditLog!");
+      notify("ok", "Đã chốt chỉ số điện thành công!");
     } catch (err) {
-      notify("err", err instanceof Error ? err.message : "Lỗi duyệt chỉ số");
+      notify("err", err instanceof Error ? err.message : "Không thể chốt chỉ số");
     } finally {
       setBusy(false);
     }
@@ -500,9 +553,9 @@ export function HomiWorkspace({
         utilityTotal: Number(invoiceForm.utilityTotal),
       });
       setInvoices((prev) => [issued, ...prev]);
-      notify("ok", `Đã phát hành hóa đơn ${issued.invoiceNumber} (VietQR: ${issued.vietqrReference})`);
+      notify("ok", `Đã lập hóa đơn ${issued.invoiceNumber} kèm mã chuyển khoản ${issued.vietqrReference}`);
     } catch (err) {
-      notify("err", err instanceof Error ? err.message : "Lỗi phát hành hóa đơn");
+      notify("err", err instanceof Error ? err.message : "Không thể lập hóa đơn");
     } finally {
       setBusy(false);
     }
@@ -521,11 +574,11 @@ export function HomiWorkspace({
       notify(
         "ok",
         res.overpaymentCredit
-          ? `Đã gạch nợ (${res.invoice.paymentStatus})! Tiền chuyển dư +${formatVnd(res.overpaymentCredit.signedAmount)} đã vào Ví tiền thừa.`
-          : `Đã ghi nhận thanh toán -> Trạng thái: ${res.invoice.paymentStatus}`
+          ? `Đã thu tiền! Phần dư +${formatVnd(res.overpaymentCredit.signedAmount)} được tự động giữ vào Ví tiền thừa của khách.`
+          : `Đã ghi nhận thu tiền (${PAYMENT_STATUS_VI[res.invoice.paymentStatus]?.text ?? res.invoice.paymentStatus})`
       );
     } catch (err) {
-      notify("err", err instanceof Error ? err.message : "Lỗi ghi nhận thanh toán");
+      notify("err", err instanceof Error ? err.message : "Không ghi nhận được thanh toán");
     } finally {
       setBusy(false);
     }
@@ -537,20 +590,20 @@ export function HomiWorkspace({
       if (kind === "CREDIT") {
         await postCreditNote(accessToken, inv.id, {
           amount: 200000,
-          reason: "Điều chỉnh giảm tiền nước qua Credit Note (giữ nguyên hóa đơn gốc)",
+          reason: "Giảm tiền nước cho khách",
         });
         const ledger = await listCreditLedger(accessToken, inv.tenantAccountId);
         setCreditLedger(ledger);
-        notify("ok", "Đã phát hành Credit Note -200.000 ₫ (tiền dư đã cộng vào Ví người thuê)");
+        notify("ok", "Đã giảm 200.000 ₫ — tiền dư đã tự động cộng vào Ví của khách");
       } else {
         await postDebitNote(accessToken, inv.id, {
           amount: 150000,
-          reason: "Thu bổ sung phí dịch vụ qua Debit Note độc lập",
+          reason: "Thu thêm phí dịch vụ phát sinh",
         });
-        notify("ok", "Đã phát hành Debit Note độc lập +150.000 ₫ (không làm bẩn hóa đơn cũ)");
+        notify("ok", "Đã tạo khoản thu thêm 150.000 ₫ riêng biệt");
       }
     } catch (err) {
-      notify("err", err instanceof Error ? err.message : "Lỗi phát hành chứng từ điều chỉnh");
+      notify("err", err instanceof Error ? err.message : "Không thể điều chỉnh hóa đơn");
     } finally {
       setBusy(false);
     }
@@ -559,14 +612,14 @@ export function HomiWorkspace({
   async function handleQuickDispute(inv: Invoice) {
     setBusy(true);
     try {
-      const d = await submitDispute(accessToken, inv.id, {
+      await submitDispute(accessToken, inv.id, {
         isLateRequest: false,
         disputedComponent: "WATER",
-        tenantReason: "Khách yêu cầu kiểm tra lại chỉ số nước tháng này",
+        tenantReason: "Khách đề nghị kiểm tra lại tiền nước tháng này",
       });
-      notify("ok", `Đã mở khiếu nại (${d.disputeTier} / ${d.status})`);
+      notify("ok", "Đã ghi nhận yêu cầu kiểm tra lại hóa đơn");
     } catch (err) {
-      notify("err", err instanceof Error ? err.message : "Lỗi gửi khiếu nại");
+      notify("err", err instanceof Error ? err.message : "Không gửi được yêu cầu");
     } finally {
       setBusy(false);
     }
@@ -582,9 +635,9 @@ export function HomiWorkspace({
       }
       setMaintForm({ ...maintForm, title: "", description: "" });
       await loadHouseDetails(selectedHouseId);
-      notify("ok", "Đã tiếp nhận yêu cầu sửa chữa & ghi nhật ký xử lý");
+      notify("ok", "Đã lưu phiếu báo hỏng");
     } catch (err) {
-      notify("err", err instanceof Error ? err.message : "Lỗi gửi yêu cầu sửa chữa");
+      notify("err", err instanceof Error ? err.message : "Không gửi được phiếu báo hỏng");
     } finally {
       setBusy(false);
     }
@@ -610,9 +663,9 @@ export function HomiWorkspace({
         ],
       });
       await loadHouseDetails(selectedHouseId);
-      notify("ok", "Đã tạo phiên bản biểu giá điện 5 bậc mới (tự động đóng phiên bản cũ)");
+      notify("ok", "Đã thêm bảng giá điện bậc thang mới");
     } catch (err) {
-      notify("err", err instanceof Error ? err.message : "Lỗi tạo biểu giá điện");
+      notify("err", err instanceof Error ? err.message : "Không tạo được bảng giá điện");
     } finally {
       setBusy(false);
     }
@@ -621,35 +674,35 @@ export function HomiWorkspace({
   const pageTitles: Record<NavPage, string> = {
     overview: "Tổng quan",
     rooms: "Phòng trọ",
-    contracts: "Hợp đồng thuê & Sổ cọc",
-    metering: "Ghi chỉ số & Vision AI",
-    invoices: "Hóa đơn, VietQR & Ví tiền thừa",
+    contracts: "Hợp đồng & Tiền cọc",
+    metering: "Ghi điện nước",
+    invoices: "Hóa đơn & Thu tiền",
     tenants: "Khách thuê",
-    maintenance: "Sửa chữa - Bảo dưỡng",
-    settings: "Cài đặt Tòa nhà & Biểu giá",
+    maintenance: "Báo hỏng & Sửa chữa",
+    settings: "Khu trọ & Bảng giá",
   };
 
   const quickNavItems: { page: NavPage; label: string; hint: string }[] = [
-    { page: "overview", label: "Tổng quan", hint: "KPI & việc cần làm" },
-    { page: "rooms", label: "Phòng trọ (Sơ đồ / Danh sách)", hint: "Quản lý trạng thái phòng" },
-    { page: "contracts", label: "Hợp đồng thuê & Sổ cọc", hint: "Nhận phòng / Trả phòng" },
-    { page: "metering", label: "Ghi điện nước & Vision AI", hint: "Tải ảnh SHA-256 & duyệt số" },
-    { page: "invoices", label: "Hóa đơn & VietQR", hint: "Thanh toán, Credit Note, Ví thừa" },
-    { page: "tenants", label: "Khách thuê", hint: "CCCD mã hóa AES-256-GCM" },
-    { page: "maintenance", label: "Sửa chữa - Bảo dưỡng", hint: "Cảnh báo khẩn cấp EMERGENCY" },
-    { page: "settings", label: "Tòa nhà & Biểu giá 5 bậc", hint: "Cấu hình khu trọ" },
+    { page: "overview", label: "Tổng quan", hint: "Xem nhanh tình hình khu trọ" },
+    { page: "rooms", label: "Phòng trọ", hint: "Sơ đồ phòng & thêm phòng mới" },
+    { page: "contracts", label: "Hợp đồng & Tiền cọc", hint: "Nhận phòng, trả phòng, xem cọc" },
+    { page: "metering", label: "Ghi điện nước", hint: "Chụp ảnh đồng hồ & chốt số" },
+    { page: "invoices", label: "Hóa đơn & Thu tiền", hint: "Lập hóa đơn, VietQR, ví tiền thừa" },
+    { page: "tenants", label: "Khách thuê", hint: "Quản lý danh sách người ở" },
+    { page: "maintenance", label: "Báo hỏng & Sửa chữa", hint: "Tiếp nhận và theo dõi sửa chữa" },
+    { page: "settings", label: "Khu trọ & Bảng giá", hint: "Thêm nhà trọ, cài giá điện nước" },
   ];
 
   return (
     <div className="homi-app-shell">
-      {/* ==================== SIDEBAR CHUẨN 5F ==================== */}
+      {/* ==================== MENU BÊN TRÁI ==================== */}
       <aside className={`homi-sidebar ${sidebarCollapsed ? "collapsed" : ""}`}>
         <div className="homi-sidebar-brand">
           <div className="homi-logo-badge solid">H</div>
           {!sidebarCollapsed && (
             <div style={{ minWidth: 0 }}>
-              <div style={{ fontWeight: 800, fontSize: "1.02rem" }}>Homi</div>
-              <div style={{ fontSize: "0.76rem", color: "var(--text-muted)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+              <div style={{ fontWeight: 800, fontSize: "1.08rem" }}>Homi</div>
+              <div style={{ fontSize: "0.8rem", color: "var(--text-muted)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                 {currentHouse ? currentHouse.name : "Chưa có khu trọ"}
               </div>
             </div>
@@ -659,33 +712,29 @@ export function HomiWorkspace({
         {!sidebarCollapsed && (
           <button type="button" className="homi-sidebar-search" onClick={() => setShowQuickSearch(true)}>
             <span>🔍 Tìm nhanh…</span>
-            <kbd style={{ fontSize: "0.74rem", opacity: 0.7 }}>⌘K</kbd>
+            <kbd style={{ fontSize: "0.75rem", opacity: 0.75 }}>Ctrl K</kbd>
           </button>
         )}
 
         <nav style={{ flex: 1, paddingBottom: 16 }}>
-          <button
-            type="button"
-            className={`homi-nav-item ${page === "overview" ? "active" : ""}`}
-            onClick={() => setPage("overview")}
-          >
+          <button type="button" className={`homi-nav-item ${page === "overview" ? "active" : ""}`} onClick={() => setPage("overview")}>
             <span>📊 {!sidebarCollapsed && "Tổng quan"}</span>
           </button>
 
-          {!sidebarCollapsed && <div className="homi-nav-group-label">Vận hành</div>}
+          {!sidebarCollapsed && <div className="homi-nav-group-label">Quản lý hằng tháng</div>}
           <button type="button" className={`homi-nav-item ${page === "rooms" ? "active" : ""}`} onClick={() => setPage("rooms")}>
             <span>🚪 {!sidebarCollapsed && "Phòng trọ"}</span>
             {!sidebarCollapsed && stats.available > 0 && <span className="homi-nav-badge neutral">{stats.available}</span>}
           </button>
           <button type="button" className={`homi-nav-item ${page === "contracts" ? "active" : ""}`} onClick={() => setPage("contracts")}>
-            <span>📄 {!sidebarCollapsed && "Hợp đồng thuê"}</span>
+            <span>📄 {!sidebarCollapsed && "Hợp đồng & Cọc"}</span>
             {!sidebarCollapsed && <span className="homi-nav-badge neutral">{stats.activeContracts}</span>}
           </button>
           <button type="button" className={`homi-nav-item ${page === "metering" ? "active" : ""}`} onClick={() => setPage("metering")}>
-            <span>⚡ {!sidebarCollapsed && "Ghi chỉ số AI"}</span>
+            <span>⚡ {!sidebarCollapsed && "Ghi điện nước"}</span>
           </button>
           <button type="button" className={`homi-nav-item ${page === "invoices" ? "active" : ""}`} onClick={() => setPage("invoices")}>
-            <span>🧾 {!sidebarCollapsed && "Hóa đơn & VietQR"}</span>
+            <span>🧾 {!sidebarCollapsed && "Hóa đơn & Thu tiền"}</span>
             {!sidebarCollapsed && invoices.filter((i) => i.paymentStatus !== "PAID").length > 0 && (
               <span className="homi-nav-badge">{invoices.filter((i) => i.paymentStatus !== "PAID").length}</span>
             )}
@@ -696,15 +745,15 @@ export function HomiWorkspace({
             <span>👥 {!sidebarCollapsed && "Khách thuê"}</span>
           </button>
           <button type="button" className={`homi-nav-item ${page === "maintenance" ? "active" : ""}`} onClick={() => setPage("maintenance")}>
-            <span>🛠️ {!sidebarCollapsed && "Sửa chữa - Bảo dưỡng"}</span>
+            <span>🛠️ {!sidebarCollapsed && "Báo hỏng & Sửa chữa"}</span>
             {!sidebarCollapsed && stats.emergencyCount > 0 && <span className="homi-nav-badge">{stats.emergencyCount}</span>}
           </button>
 
           {!simpleMode && (
             <>
-              {!sidebarCollapsed && <div className="homi-nav-group-label">Cài đặt</div>}
+              {!sidebarCollapsed && <div className="homi-nav-group-label">Thiết lập</div>}
               <button type="button" className={`homi-nav-item ${page === "settings" ? "active" : ""}`} onClick={() => setPage("settings")}>
-                <span>⚙️ {!sidebarCollapsed && "Tòa nhà & Biểu giá"}</span>
+                <span>⚙️ {!sidebarCollapsed && "Khu trọ & Bảng giá"}</span>
               </button>
             </>
           )}
@@ -720,26 +769,26 @@ export function HomiWorkspace({
         </button>
       </aside>
 
-      {/* ==================== CỘT CHÍNH + TOPBAR ==================== */}
+      {/* ==================== THANH TRÊN CÙNG + NỘI DUNG ==================== */}
       <div className="homi-main-column">
         <header className="homi-topbar">
-          <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
-            <span style={{ color: "var(--text-muted)", fontSize: "0.86rem" }}>Homi /</span>
-            <strong style={{ whiteSpace: "nowrap" }}>{pageTitles[page]}</strong>
-            {user.isDemo && <span className="homi-pill blue">Phiên Demo Cô Lập</span>}
+          <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+            <span style={{ color: "var(--text-muted)", fontSize: "0.9rem" }}>Homi /</span>
+            <strong style={{ fontSize: "1rem", whiteSpace: "nowrap" }}>{pageTitles[page]}</strong>
+            {user.isDemo && <span className="homi-pill blue">Đang dùng thử</span>}
           </div>
 
           <div className="homi-topbar-right">
             {houses.length > 0 && (
               <select
                 className="homi-select"
-                style={{ width: "auto", padding: "6px 10px", fontSize: "0.85rem" }}
+                style={{ width: "auto", padding: "7px 12px", fontSize: "0.9rem" }}
                 value={selectedHouseId}
                 onChange={(e) => setSelectedHouseId(e.target.value)}
               >
                 {houses.map((h) => (
                   <option key={h.id} value={h.id}>
-                    🏠 {h.name} ({h.code})
+                    🏠 {h.name}
                   </option>
                 ))}
               </select>
@@ -764,19 +813,19 @@ export function HomiWorkspace({
                 setShowNotifPopover(false);
               }}
             >
-              👤 {user.loginIdentifier.split("@")[0]}
+              👤 Tài khoản
             </button>
 
             {showNotifPopover && (
               <div className="homi-popover">
-                <strong style={{ display: "block", marginBottom: 8 }}>Thông báo hệ thống</strong>
+                <strong style={{ display: "block", marginBottom: 8 }}>Thông báo</strong>
                 {stats.emergencyCount > 0 ? (
-                  <div className="homi-alert-emergency" style={{ fontSize: "0.84rem" }}>
-                    🚨 Có {stats.emergencyCount} sự cố KHẨN CẤP (EMERGENCY) đang chờ xử lý!
+                  <div className="homi-alert-emergency" style={{ fontSize: "0.88rem", marginBottom: 0 }}>
+                    🚨 Có {stats.emergencyCount} sự cố khẩn cấp cần xử lý ngay!
                   </div>
                 ) : (
-                  <p style={{ fontSize: "0.84rem", color: "var(--text-muted)", margin: 0 }}>
-                    Không có sự cố khẩn cấp nào. Tất cả khu trọ đang ổn định.
+                  <p style={{ fontSize: "0.88rem", color: "var(--text-muted)", margin: 0 }}>
+                    Hiện không có cảnh báo nào. Mọi phòng đều ổn định.
                   </p>
                 )}
               </div>
@@ -784,21 +833,21 @@ export function HomiWorkspace({
 
             {showUserMenu && (
               <div className="homi-popover">
-                <div style={{ marginBottom: 10, paddingBottom: 10, borderBottom: "1px solid var(--border)" }}>
+                <div style={{ marginBottom: 12, paddingBottom: 10, borderBottom: "1px solid var(--border)" }}>
                   <strong>{user.loginIdentifier}</strong>
-                  <div style={{ fontSize: "0.78rem", color: "var(--text-muted)" }}>Chủ nhà trọ · Homi SaaS</div>
+                  <div style={{ fontSize: "0.82rem", color: "var(--text-muted)" }}>Chủ nhà trọ</div>
                 </div>
 
-                <div style={{ marginBottom: 10 }}>
-                  <div style={{ fontSize: "0.78rem", color: "var(--text-muted)", marginBottom: 6 }}>Giao diện</div>
+                <div style={{ marginBottom: 12 }}>
+                  <div style={{ fontSize: "0.82rem", color: "var(--text-muted)", marginBottom: 6 }}>Chế độ hiển thị</div>
                   <div style={{ display: "flex", gap: 6 }}>
                     <button type="button" className={`homi-btn ${theme === "light" ? "primary" : ""}`} onClick={() => setTheme("light")}>☀️ Sáng</button>
                     <button type="button" className={`homi-btn ${theme === "dark" ? "primary" : ""}`} onClick={() => setTheme("dark")}>🌙 Tối</button>
                   </div>
                 </div>
 
-                <div style={{ marginBottom: 10 }}>
-                  <div style={{ fontSize: "0.78rem", color: "var(--text-muted)", marginBottom: 6 }}>Cỡ chữ</div>
+                <div style={{ marginBottom: 12 }}>
+                  <div style={{ fontSize: "0.82rem", color: "var(--text-muted)", marginBottom: 6 }}>Cỡ chữ</div>
                   <div style={{ display: "flex", gap: 6 }}>
                     {(["sm", "md", "lg"] as const).map((sz) => (
                       <button key={sz} type="button" className={`homi-btn ${fontSize === sz ? "primary" : ""}`} onClick={() => setFontSize(sz)}>
@@ -808,9 +857,9 @@ export function HomiWorkspace({
                   </div>
                 </div>
 
-                <div style={{ marginBottom: 10 }}>
-                  <div style={{ fontSize: "0.78rem", color: "var(--text-muted)", marginBottom: 6 }}>8 Màu chủ đạo</div>
-                  <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                <div style={{ marginBottom: 12 }}>
+                  <div style={{ fontSize: "0.82rem", color: "var(--text-muted)", marginBottom: 6 }}>Màu chủ đạo</div>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
                     {COLOR_PRESETS.map((c) => (
                       <button
                         key={c.hex}
@@ -818,8 +867,8 @@ export function HomiWorkspace({
                         title={c.name}
                         onClick={() => setPrimaryColor(c.hex)}
                         style={{
-                          width: 22,
-                          height: 22,
+                          width: 24,
+                          height: 24,
                           borderRadius: "50%",
                           background: c.hex,
                           border: primaryColor === c.hex ? "2px solid var(--text-main)" : "1px solid transparent",
@@ -830,9 +879,9 @@ export function HomiWorkspace({
                   </div>
                 </div>
 
-                <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: "0.85rem", marginBottom: 12, cursor: "pointer" }}>
+                <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: "0.88rem", marginBottom: 12, cursor: "pointer" }}>
                   <input type="checkbox" checked={simpleMode} onChange={(e) => setSimpleMode(e.target.checked)} />
-                  Chế độ đơn giản (ẩn Cài đặt nâng cao)
+                  Gọn menu (chỉ hiện mục hay dùng)
                 </label>
 
                 <button type="button" className="homi-btn danger" style={{ width: "100%" }} onClick={onLogout}>
@@ -849,7 +898,7 @@ export function HomiWorkspace({
               className="homi-card"
               style={{
                 marginBottom: 14,
-                padding: "10px 14px",
+                padding: "12px 16px",
                 borderColor: toast.type === "err" ? "var(--red)" : "var(--green)",
                 background: toast.type === "err" ? "var(--red-soft)" : "var(--green-soft)",
                 fontWeight: 600,
@@ -866,13 +915,17 @@ export function HomiWorkspace({
             </div>
           )}
 
-          {/* ==================== TRANG 1: TỔNG QUAN ==================== */}
+          {/* ==================== 1. TỔNG QUAN ==================== */}
           {page === "overview" && (
             <div>
-              <h2 style={{ margin: "0 0 12px" }}>Xin chào, Chủ trọ Homi 👋</h2>
+              <div className="homi-page-head">
+                <h2>Xin chào, Chủ trọ 👋</h2>
+                <p>Xem nhanh tình trạng phòng, hợp đồng và các việc cần làm hôm nay.</p>
+              </div>
+
               <div className="homi-quick-actions">
-                <button type="button" className="homi-btn primary" onClick={() => setPage("metering")}>⚡ Ghi điện nước AI</button>
-                <button type="button" className="homi-btn" onClick={() => setPage("invoices")}>🧾 Lập hóa đơn VietQR</button>
+                <button type="button" className="homi-btn primary" onClick={() => setPage("metering")}>⚡ Ghi điện nước</button>
+                <button type="button" className="homi-btn" onClick={() => setPage("invoices")}>🧾 Lập hóa đơn</button>
                 <button type="button" className="homi-btn" onClick={() => setPage("tenants")}>👤 Thêm khách thuê</button>
                 <button type="button" className="homi-btn" onClick={() => setPage("contracts")}>📄 Tạo hợp đồng</button>
               </div>
@@ -881,58 +934,63 @@ export function HomiWorkspace({
                 <div className="homi-kpi-card">
                   <div className="homi-kpi-label">Tỷ lệ lấp đầy</div>
                   <div className="homi-kpi-value tabular">{stats.occupancyPct}%</div>
-                  <div style={{ fontSize: "0.82rem", color: "var(--text-muted)" }}>
-                    {stats.occupied}/{stats.totalRooms} phòng đang thuê
+                  <div style={{ fontSize: "0.86rem", color: "var(--text-muted)" }}>
+                    {stats.occupied} / {stats.totalRooms} phòng đang thuê
                   </div>
                 </div>
                 <div className="homi-kpi-card">
-                  <div className="homi-kpi-label">Phòng trống / Bảo trì</div>
+                  <div className="homi-kpi-label">Phòng trống / Đang sửa</div>
                   <div className="homi-kpi-value tabular">{stats.available} / {stats.maintenance}</div>
-                  <div style={{ fontSize: "0.82rem", color: "var(--text-muted)" }}>Sẵn sàng cho thuê ngay</div>
+                  <div style={{ fontSize: "0.86rem", color: "var(--text-muted)" }}>Phòng trống sẵn sàng cho thuê</div>
                 </div>
                 <div className="homi-kpi-card">
                   <div className="homi-kpi-label">Hợp đồng đang hiệu lực</div>
                   <div className="homi-kpi-value tabular">{stats.activeContracts}</div>
-                  <div style={{ fontSize: "0.82rem", color: "var(--text-muted)" }}>{tenants.length} hồ sơ khách thuê</div>
+                  <div style={{ fontSize: "0.86rem", color: "var(--text-muted)" }}>{tenants.length} khách thuê đã lưu</div>
                 </div>
                 <div className="homi-kpi-card">
-                  <div className="homi-kpi-label">Sự cố khẩn cấp (EMERGENCY)</div>
+                  <div className="homi-kpi-label">Sự cố khẩn cấp</div>
                   <div className="homi-kpi-value tabular" style={{ color: stats.emergencyCount > 0 ? "var(--red)" : "var(--green)" }}>
                     {stats.emergencyCount}
                   </div>
-                  <div style={{ fontSize: "0.82rem", color: "var(--text-muted)" }}>Ưu tiên xử lý an toàn điện</div>
+                  <div style={{ fontSize: "0.86rem", color: "var(--text-muted)" }}>Cần kiểm tra sớm</div>
                 </div>
               </div>
 
               <div className="homi-card">
                 <div className="homi-toolbar">
-                  <strong>Sơ đồ nhanh các phòng tại {currentHouse?.name ?? "khu trọ"}</strong>
-                  <button type="button" className="homi-btn" onClick={() => setPage("rooms")}>Xem tất cả phòng →</button>
+                  <strong style={{ fontSize: "1.02rem" }}>Sơ đồ phòng — {currentHouse?.name ?? "Khu trọ"}</strong>
+                  <button type="button" className="homi-btn" onClick={() => setPage("rooms")}>Quản lý phòng →</button>
                 </div>
                 <div className="homi-room-grid">
                   {rooms.map((r) => (
                     <div key={r.id} className={`homi-room-card status-${r.status}`}>
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                        <strong>{r.code}</strong>
-                        <span className={`homi-pill ${ROOM_STATUS_LABEL[r.status].pill}`}>
-                          {ROOM_STATUS_LABEL[r.status].text}
+                        <strong style={{ fontSize: "1.05rem" }}>{r.code}</strong>
+                        <span className={`homi-pill ${ROOM_STATUS_VI[r.status].pill}`}>
+                          {ROOM_STATUS_VI[r.status].text}
                         </span>
                       </div>
-                      <div style={{ fontSize: "0.84rem", color: "var(--text-muted)" }}>{r.floorLabel ?? "Tầng trệt"} · Tối đa {r.maxOccupants} người</div>
-                      <div className="tabular" style={{ fontWeight: 700 }}>{formatVnd(r.baseMonthlyRent)} / tháng</div>
+                      <div style={{ fontSize: "0.88rem", color: "var(--text-muted)" }}>{r.floorLabel ?? "Tầng trệt"} · Tối đa {r.maxOccupants} người</div>
+                      <div className="tabular" style={{ fontWeight: 700, fontSize: "1rem" }}>{formatVnd(r.baseMonthlyRent)} / tháng</div>
                     </div>
                   ))}
                   {rooms.length === 0 && (
-                    <p style={{ color: "var(--text-muted)" }}>Chưa có phòng nào — sang mục Phòng trọ hoặc Cài đặt để tạo ngay.</p>
+                    <p style={{ color: "var(--text-muted)" }}>Chưa có phòng nào — bấm Quản lý phòng để thêm phòng mới.</p>
                   )}
                 </div>
               </div>
             </div>
           )}
 
-          {/* ==================== TRANG 2: PHÒNG TRỌ (SƠ ĐỒ + DANH SÁCH) ==================== */}
+          {/* ==================== 2. PHÒNG TRỌ ==================== */}
           {page === "rooms" && (
             <div style={{ display: "grid", gap: 16 }}>
+              <div className="homi-page-head">
+                <h2>Danh sách Phòng trọ</h2>
+                <p>Xem theo sơ đồ trực quan hoặc danh sách bảng, thêm phòng và chuyển trạng thái bảo trì.</p>
+              </div>
+
               <div className="homi-card">
                 <div className="homi-toolbar">
                   <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
@@ -943,7 +1001,7 @@ export function HomiWorkspace({
                         className={`homi-btn ${roomFilter === st ? "primary" : ""}`}
                         onClick={() => setRoomFilter(st)}
                       >
-                        {st === "ALL" ? `Tất cả (${rooms.length})` : ROOM_STATUS_LABEL[st].text}
+                        {st === "ALL" ? `Tất cả (${rooms.length})` : ROOM_STATUS_VI[st].text}
                       </button>
                     ))}
                   </div>
@@ -958,25 +1016,25 @@ export function HomiWorkspace({
                     {filteredRooms.map((r) => (
                       <div key={r.id} className={`homi-room-card status-${r.status}`}>
                         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                          <strong style={{ fontSize: "1.05rem" }}>{r.code}</strong>
-                          <span className={`homi-pill ${ROOM_STATUS_LABEL[r.status].pill}`}>{ROOM_STATUS_LABEL[r.status].text}</span>
+                          <strong style={{ fontSize: "1.08rem" }}>{r.code}</strong>
+                          <span className={`homi-pill ${ROOM_STATUS_VI[r.status].pill}`}>{ROOM_STATUS_VI[r.status].text}</span>
                         </div>
-                        <div style={{ fontSize: "0.84rem", color: "var(--text-muted)" }}>{r.floorLabel ?? "—"} · {r.maxOccupants} người</div>
-                        <div className="tabular" style={{ fontWeight: 700 }}>{formatVnd(r.baseMonthlyRent)}</div>
+                        <div style={{ fontSize: "0.88rem", color: "var(--text-muted)" }}>{r.floorLabel ?? "—"} · Tối đa {r.maxOccupants} người</div>
+                        <div className="tabular" style={{ fontWeight: 700, fontSize: "1rem" }}>{formatVnd(r.baseMonthlyRent)}</div>
                         <div style={{ display: "flex", gap: 6, marginTop: 4 }}>
                           {r.status === "AVAILABLE" && (
-                            <button type="button" className="homi-btn" style={{ flex: 1, fontSize: "0.8rem" }} onClick={() => handleToggleRoomStatus(r, "MAINTENANCE")}>
-                              🔧 Bảo trì
+                            <button type="button" className="homi-btn" style={{ flex: 1 }} onClick={() => handleToggleRoomStatus(r, "MAINTENANCE")}>
+                              🔧 Báo sửa
                             </button>
                           )}
                           {r.status === "MAINTENANCE" && (
-                            <button type="button" className="homi-btn primary" style={{ flex: 1, fontSize: "0.8rem" }} onClick={() => handleToggleRoomStatus(r, "AVAILABLE")}>
+                            <button type="button" className="homi-btn primary" style={{ flex: 1 }} onClick={() => handleToggleRoomStatus(r, "AVAILABLE")}>
                               ✓ Mở trống
                             </button>
                           )}
                           {r.status === "OCCUPIED" && (
-                            <button type="button" className="homi-btn" style={{ flex: 1, fontSize: "0.8rem" }} onClick={() => setPage("contracts")}>
-                              📄 Xem HĐ
+                            <button type="button" className="homi-btn" style={{ flex: 1 }} onClick={() => setPage("contracts")}>
+                              📄 Xem hợp đồng
                             </button>
                           )}
                         </div>
@@ -987,7 +1045,7 @@ export function HomiWorkspace({
                   <div className="homi-table-wrap">
                     <table className="homi-table">
                       <thead>
-                        <tr><th>Mã phòng</th><th>Tầng</th><th>Giá thuê</th><th>Tối đa</th><th>Trạng thái</th><th>Thao tác</th></tr>
+                        <tr><th>Phòng</th><th>Tầng</th><th>Giá thuê</th><th>Số người</th><th>Trạng thái</th><th>Thao tác</th></tr>
                       </thead>
                       <tbody>
                         {filteredRooms.map((r) => (
@@ -996,7 +1054,7 @@ export function HomiWorkspace({
                             <td>{r.floorLabel ?? "—"}</td>
                             <td className="tabular">{formatVnd(r.baseMonthlyRent)}</td>
                             <td>{r.maxOccupants}</td>
-                            <td><span className={`homi-pill ${ROOM_STATUS_LABEL[r.status].pill}`}>{ROOM_STATUS_LABEL[r.status].text}</span></td>
+                            <td><span className={`homi-pill ${ROOM_STATUS_VI[r.status].pill}`}>{ROOM_STATUS_VI[r.status].text}</span></td>
                             <td>
                               {r.status !== "OCCUPIED" ? (
                                 <button
@@ -1004,10 +1062,10 @@ export function HomiWorkspace({
                                   className="homi-btn"
                                   onClick={() => handleToggleRoomStatus(r, r.status === "AVAILABLE" ? "MAINTENANCE" : "AVAILABLE")}
                                 >
-                                  Đổi sang {r.status === "AVAILABLE" ? "Bảo trì" : "Trống"}
+                                  Chuyển sang {r.status === "AVAILABLE" ? "Đang sửa" : "Phòng trống"}
                                 </button>
                               ) : (
-                                <span style={{ fontSize: "0.8rem", color: "var(--text-muted)" }}>Khóa theo HĐ</span>
+                                <span style={{ fontSize: "0.86rem", color: "var(--text-muted)" }}>Đang có khách ở</span>
                               )}
                             </td>
                           </tr>
@@ -1021,9 +1079,9 @@ export function HomiWorkspace({
               <form className="homi-card" onSubmit={handleCreateRoom}>
                 <h3 style={{ marginTop: 0 }}>+ Thêm phòng mới</h3>
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 12 }}>
-                  <div className="homi-field"><label>Mã phòng *</label><input className="homi-input" required placeholder="P103" value={roomForm.code} onChange={(e) => setRoomForm({ ...roomForm, code: e.target.value })} /></div>
+                  <div className="homi-field"><label>Tên / Mã phòng *</label><input className="homi-input" required placeholder="P103" value={roomForm.code} onChange={(e) => setRoomForm({ ...roomForm, code: e.target.value })} /></div>
                   <div className="homi-field"><label>Tầng</label><input className="homi-input" value={roomForm.floorLabel} onChange={(e) => setRoomForm({ ...roomForm, floorLabel: e.target.value })} /></div>
-                  <div className="homi-field"><label>Giá thuê (VND) *</label><input className="homi-input" type="number" required value={roomForm.baseMonthlyRent} onChange={(e) => setRoomForm({ ...roomForm, baseMonthlyRent: e.target.value })} /></div>
+                  <div className="homi-field"><label>Giá thuê (VNĐ) *</label><input className="homi-input" type="number" required value={roomForm.baseMonthlyRent} onChange={(e) => setRoomForm({ ...roomForm, baseMonthlyRent: e.target.value })} /></div>
                   <div className="homi-field"><label>Số người tối đa</label><input className="homi-input" type="number" min={1} max={10} value={roomForm.maxOccupants} onChange={(e) => setRoomForm({ ...roomForm, maxOccupants: e.target.value })} /></div>
                 </div>
                 <button type="submit" className="homi-btn primary" disabled={busy}>Lưu phòng mới</button>
@@ -1031,15 +1089,20 @@ export function HomiWorkspace({
             </div>
           )}
 
-          {/* ==================== TRANG 3: HỢP ĐỒNG & SỔ CỌC ==================== */}
+          {/* ==================== 3. HỢP ĐỒNG & TIỀN CỌC ==================== */}
           {page === "contracts" && (
             <div style={{ display: "grid", gap: 16 }}>
+              <div className="homi-page-head">
+                <h2>Hợp đồng &amp; Tiền cọc</h2>
+                <p>Tạo hợp đồng cho phòng trống, bàn giao nhận phòng, trả phòng và xem lịch sử tiền cọc.</p>
+              </div>
+
               <div className="homi-card">
-                <h3 style={{ marginTop: 0 }}>Danh sách Hợp đồng thuê</h3>
+                <h3 style={{ marginTop: 0 }}>Danh sách Hợp đồng</h3>
                 <div className="homi-table-wrap">
                   <table className="homi-table">
                     <thead>
-                      <tr><th>Mã HĐ</th><th>Thời hạn</th><th>Giá thuê</th><th>Cọc đang giữ</th><th>Trạng thái</th><th>Thao tác</th></tr>
+                      <tr><th>Mã hợp đồng</th><th>Thời hạn</th><th>Giá thuê</th><th>Tiền cọc đang giữ</th><th>Trạng thái</th><th>Thao tác</th></tr>
                     </thead>
                     <tbody>
                       {contracts.map((c) => (
@@ -1047,16 +1110,16 @@ export function HomiWorkspace({
                           <td><strong>{c.contractCode}</strong></td>
                           <td className="tabular">{c.startDate} → {c.endDate}</td>
                           <td className="tabular">{formatVnd(c.agreedMonthlyRent)}</td>
-                          <td className="tabular">{formatVnd(c.cachedDepositHeld)}</td>
-                          <td><span className={`homi-pill ${c.status === "ACTIVE" ? "green" : c.status === "DRAFT" ? "blue" : "gray"}`}>{c.status}</span></td>
+                          <td className="tabular"><strong>{formatVnd(c.cachedDepositHeld)}</strong></td>
+                          <td><span className={`homi-pill ${CONTRACT_STATUS_VI[c.status].pill}`}>{CONTRACT_STATUS_VI[c.status].text}</span></td>
                           <td style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                             {c.status === "DRAFT" && (
-                              <button type="button" className="homi-btn primary" disabled={busy} onClick={() => handleActivateContract(c)}>✓ Nhận phòng (Move-in)</button>
+                              <button type="button" className="homi-btn primary" disabled={busy} onClick={() => handleActivateContract(c)}>✓ Nhận phòng</button>
                             )}
                             {c.status === "ACTIVE" && (
-                              <button type="button" className="homi-btn danger" disabled={busy} onClick={() => handleMoveOut(c)}>Trả phòng (Move-out)</button>
+                              <button type="button" className="homi-btn danger" disabled={busy} onClick={() => handleMoveOut(c)}>Trả phòng</button>
                             )}
-                            <button type="button" className="homi-btn" onClick={() => handleViewDeposits(c)}>📒 Sổ cọc</button>
+                            <button type="button" className="homi-btn" onClick={() => handleViewDeposits(c)}>📒 Lịch sử cọc</button>
                           </td>
                         </tr>
                       ))}
@@ -1066,7 +1129,7 @@ export function HomiWorkspace({
               </div>
 
               <form className="homi-card" onSubmit={handleCreateContract}>
-                <h3 style={{ marginTop: 0 }}>+ Tạo Hợp đồng mới (DRAFT)</h3>
+                <h3 style={{ marginTop: 0 }}>+ Tạo Hợp đồng mới</h3>
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 12 }}>
                   <div className="homi-field">
                     <label>Chọn phòng trống *</label>
@@ -1082,28 +1145,30 @@ export function HomiWorkspace({
                     <select className="homi-select" required value={contractForm.tenantAccountId} onChange={(e) => setContractForm({ ...contractForm, tenantAccountId: e.target.value })}>
                       <option value="">-- Chọn khách thuê --</option>
                       {tenants.map((t) => (
-                        <option key={t.tenantAccountId} value={t.tenantAccountId}>{t.fullName} ({t.phone ?? "Không SĐT"})</option>
+                        <option key={t.tenantAccountId} value={t.tenantAccountId}>{t.fullName} ({t.phone ?? "Chưa có SĐT"})</option>
                       ))}
                     </select>
                   </div>
                   <div className="homi-field"><label>Ngày bắt đầu</label><input className="homi-input" type="date" value={contractForm.startDate} onChange={(e) => setContractForm({ ...contractForm, startDate: e.target.value })} /></div>
                   <div className="homi-field"><label>Ngày kết thúc</label><input className="homi-input" type="date" value={contractForm.endDate} onChange={(e) => setContractForm({ ...contractForm, endDate: e.target.value })} /></div>
-                  <div className="homi-field"><label>Giá thuê (VND)</label><input className="homi-input" type="number" value={contractForm.agreedMonthlyRent} onChange={(e) => setContractForm({ ...contractForm, agreedMonthlyRent: e.target.value })} /></div>
-                  <div className="homi-field"><label>Tiền cọc (VND)</label><input className="homi-input" type="number" value={contractForm.agreedDepositAmount} onChange={(e) => setContractForm({ ...contractForm, agreedDepositAmount: e.target.value })} /></div>
+                  <div className="homi-field"><label>Giá thuê (VNĐ)</label><input className="homi-input" type="number" value={contractForm.agreedMonthlyRent} onChange={(e) => setContractForm({ ...contractForm, agreedMonthlyRent: e.target.value })} /></div>
+                  <div className="homi-field"><label>Tiền cọc (VNĐ)</label><input className="homi-input" type="number" value={contractForm.agreedDepositAmount} onChange={(e) => setContractForm({ ...contractForm, agreedDepositAmount: e.target.value })} /></div>
                 </div>
-                <button type="submit" className="homi-btn primary" disabled={busy}>Tạo hợp đồng nháp</button>
+                <button type="submit" className="homi-btn primary" disabled={busy}>Tạo hợp đồng</button>
               </form>
             </div>
           )}
 
-          {/* ==================== TRANG 4: GHI CHỈ SỐ & VISION AI ==================== */}
+          {/* ==================== 4. GHI ĐIỆN NƯỚC ==================== */}
           {page === "metering" && (
             <div style={{ display: "grid", gap: 16 }}>
+              <div className="homi-page-head">
+                <h2>Ghi chỉ số điện nước</h2>
+                <p>Chụp ảnh đồng hồ để hệ thống tự đọc số. Nếu ảnh mờ hoặc số bất thường, bạn có thể kiểm tra lại trước khi chốt.</p>
+              </div>
+
               <form className="homi-card" onSubmit={handleRunFullMeterAiDemo}>
-                <h3 style={{ marginTop: 0 }}>⚡ Chốt ảnh đồng hồ &amp; Chạy Vision AI Outbox</h3>
-                <p style={{ color: "var(--text-muted)", marginTop: 0 }}>
-                  Ảnh gốc được tính mã băm <code>SHA-256</code> ở Backend. Nếu độ tin cậy AI <strong>&lt; 0.95</strong>, hệ thống tự đẩy sang <strong>PENDING_REVIEW</strong> để Chủ trọ duyệt Maker–Checker.
-                </p>
+                <h3 style={{ marginTop: 0 }}>⚡ Ghi số điện mới</h3>
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: 12 }}>
                   <div className="homi-field">
                     <label>Chọn phòng *</label>
@@ -1112,28 +1177,33 @@ export function HomiWorkspace({
                       {rooms.map((r) => <option key={r.id} value={r.id}>{r.code}</option>)}
                     </select>
                   </div>
-                  <div className="homi-field"><label>Số seri đồng hồ</label><input className="homi-input" value={meterForm.serialNumber} onChange={(e) => setMeterForm({ ...meterForm, serialNumber: e.target.value })} /></div>
-                  <div className="homi-field"><label>Chỉ số cũ (kWh)</label><input className="homi-input" type="number" value={meterForm.initialReading} onChange={(e) => setMeterForm({ ...meterForm, initialReading: e.target.value })} /></div>
-                  <div className="homi-field"><label>Chỉ số AI đọc (kWh)</label><input className="homi-input" type="number" value={meterForm.simulatedAiValue} onChange={(e) => setMeterForm({ ...meterForm, simulatedAiValue: e.target.value })} /></div>
-                  <div className="homi-field"><label>Độ tin cậy AI (0–1)</label><input className="homi-input" type="number" step="0.01" min="0" max="1" value={meterForm.simulatedAiConfidence} onChange={(e) => setMeterForm({ ...meterForm, simulatedAiConfidence: e.target.value })} /></div>
+                  <div className="homi-field"><label>Mã đồng hồ</label><input className="homi-input" value={meterForm.serialNumber} onChange={(e) => setMeterForm({ ...meterForm, serialNumber: e.target.value })} /></div>
+                  <div className="homi-field"><label>Số cũ (kWh)</label><input className="homi-input" type="number" value={meterForm.initialReading} onChange={(e) => setMeterForm({ ...meterForm, initialReading: e.target.value })} /></div>
+                  <div className="homi-field"><label>Số mới AI đọc (kWh)</label><input className="homi-input" type="number" value={meterForm.simulatedAiValue} onChange={(e) => setMeterForm({ ...meterForm, simulatedAiValue: e.target.value })} /></div>
+                  <div className="homi-field"><label>Độ rõ nét ảnh (0–1)</label><input className="homi-input" type="number" step="0.01" min="0" max="1" value={meterForm.simulatedAiConfidence} onChange={(e) => setMeterForm({ ...meterForm, simulatedAiConfidence: e.target.value })} /></div>
                 </div>
-                <button type="submit" className="homi-btn primary" disabled={busy}>📸 Tải ảnh SHA-256 &amp; Chạy Vision AI</button>
+                <button type="submit" className="homi-btn primary" disabled={busy}>📸 Gửi ảnh &amp; Đọc số tự động</button>
               </form>
 
               {latestReading && (
                 <div className="homi-card">
                   <div className="homi-toolbar">
-                    <strong>Kết quả kiểm tra Vision AI (Installation: {activeInstallationId.slice(0, 8)})</strong>
-                    <span className={`homi-pill ${latestReading.status === "APPROVED" ? "green" : latestReading.status === "PENDING_REVIEW" ? "amber" : "blue"}`}>
-                      {latestReading.status}
+                    <strong>Kết quả đọc chỉ số mới nhất</strong>
+                    <span className={`homi-pill ${READING_STATUS_VI[latestReading.status]?.pill ?? "blue"}`}>
+                      {READING_STATUS_VI[latestReading.status]?.text ?? latestReading.status}
                     </span>
                   </div>
-                  <p className="tabular">
-                    Chỉ số cũ: <strong>{latestReading.previousReadingSnapshot}</strong> → AI đọc: <strong>{latestReading.effectiveReadingValue}</strong> (Độ tin cậy: <strong>{latestReading.aiConfidence}</strong>) · Cờ bất thường: <code>{latestReading.anomalyFlags}</code>
+                  <p className="tabular" style={{ fontSize: "1rem" }}>
+                    Số cũ: <strong>{latestReading.previousReadingSnapshot} kWh</strong> → Số mới: <strong>{latestReading.effectiveReadingValue} kWh</strong> · Độ tin cậy ảnh: <strong>{Math.round((latestReading.aiConfidence ?? 0) * 100)}%</strong>
                   </p>
+                  {latestReading.status === "PENDING_REVIEW" && (
+                    <p style={{ color: "var(--amber)", fontWeight: 600 }}>
+                      ⚠️ Ảnh chưa đủ độ rõ (dưới 95%) — vui lòng đối chiếu ảnh đồng hồ rồi bấm Chốt số.
+                    </p>
+                  )}
                   {latestReading.status !== "APPROVED" && (
                     <button type="button" className="homi-btn primary" disabled={busy} onClick={handleApproveReading}>
-                      ✓ Xác nhận duyệt tay (Maker–Checker APPROVED)
+                      ✓ Xác nhận chốt số
                     </button>
                   )}
                 </div>
@@ -1141,51 +1211,60 @@ export function HomiWorkspace({
             </div>
           )}
 
-          {/* ==================== TRANG 5: HÓA ĐƠN, VIETQR & VÍ TIỀN THỪA ==================== */}
+          {/* ==================== 5. HÓA ĐƠN & THU TIỀN ==================== */}
           {page === "invoices" && (
             <div style={{ display: "grid", gap: 16 }}>
+              <div className="homi-page-head">
+                <h2>Hóa đơn &amp; Thu tiền</h2>
+                <p>Lập hóa đơn tiền phòng hàng tháng kèm mã chuyển khoản VietQR, ghi nhận đóng tiền và theo dõi tiền thừa.</p>
+              </div>
+
               <form className="homi-card" onSubmit={handleIssueInvoice}>
-                <h3 style={{ marginTop: 0 }}>+ Phát hành Hóa đơn tháng (Khóa Snapshot &amp; Sinh mã VietQR)</h3>
+                <h3 style={{ marginTop: 0 }}>+ Lập Hóa đơn tháng mới</h3>
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 12 }}>
                   <div className="homi-field">
-                    <label>Chọn Hợp đồng đang hiệu lực *</label>
+                    <label>Chọn Hợp đồng đang ở *</label>
                     <select className="homi-select" required value={invoiceForm.contractId} onChange={(e) => setInvoiceForm({ ...invoiceForm, contractId: e.target.value })}>
-                      <option value="">-- Chọn hợp đồng ACTIVE --</option>
+                      <option value="">-- Chọn hợp đồng --</option>
                       {contracts.filter((c) => c.status === "ACTIVE").map((c) => (
                         <option key={c.id} value={c.id}>{c.contractCode} ({formatVnd(c.agreedMonthlyRent)})</option>
                       ))}
                     </select>
                   </div>
-                  <div className="homi-field"><label>Tổng tiền điện nước (VND)</label><input className="homi-input" type="number" value={invoiceForm.utilityTotal} onChange={(e) => setInvoiceForm({ ...invoiceForm, utilityTotal: e.target.value })} /></div>
+                  <div className="homi-field"><label>Tiền điện nước tháng này (VNĐ)</label><input className="homi-input" type="number" value={invoiceForm.utilityTotal} onChange={(e) => setInvoiceForm({ ...invoiceForm, utilityTotal: e.target.value })} /></div>
                 </div>
-                <button type="submit" className="homi-btn primary" disabled={busy}>Phát hành hóa đơn &amp; Tạo VietQR</button>
+                <button type="submit" className="homi-btn primary" disabled={busy}>Lập hóa đơn &amp; Tạo mã VietQR</button>
               </form>
 
               <div className="homi-card">
                 <div className="homi-toolbar">
-                  <h3 style={{ margin: 0 }}>Danh sách Hóa đơn &amp; Ghi nhận Thanh toán</h3>
+                  <h3 style={{ margin: 0 }}>Danh sách Hóa đơn</h3>
                   <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                    <span style={{ fontSize: "0.84rem", color: "var(--text-muted)" }}>Số tiền thu (VND):</span>
-                    <input className="homi-input tabular" style={{ width: 140 }} type="number" value={paymentAmount} onChange={(e) => setPaymentAmount(e.target.value)} />
+                    <span style={{ fontSize: "0.9rem", color: "var(--text-muted)" }}>Số tiền khách đóng (VNĐ):</span>
+                    <input className="homi-input tabular" style={{ width: 150 }} type="number" value={paymentAmount} onChange={(e) => setPaymentAmount(e.target.value)} />
                   </div>
                 </div>
                 <div className="homi-table-wrap">
                   <table className="homi-table">
                     <thead>
-                      <tr><th>Số HĐ</th><th>Mã VietQR</th><th>Tổng tiền</th><th>Đã thu</th><th>Thanh toán</th><th>Thao tác tài chính</th></tr>
+                      <tr><th>Mã hóa đơn</th><th>Nội dung chuyển khoản</th><th>Tổng tiền</th><th>Đã đóng</th><th>Trạng thái</th><th>Thao tác</th></tr>
                     </thead>
                     <tbody>
                       {invoices.map((inv) => (
                         <tr key={inv.id}>
                           <td><strong>{inv.invoiceNumber}</strong></td>
-                          <td><code>{inv.vietqrReference ?? "—"}</code></td>
+                          <td><strong>{inv.vietqrReference ?? "—"}</strong></td>
                           <td className="tabular">{formatVnd(inv.originalGrossTotal)}</td>
                           <td className="tabular">{formatVnd(inv.cashAllocated + inv.creditApplied)}</td>
-                          <td><span className={`homi-pill ${inv.paymentStatus === "PAID" ? "green" : inv.paymentStatus === "PARTIALLY_PAID" ? "amber" : "red"}`}>{inv.paymentStatus}</span></td>
+                          <td>
+                            <span className={`homi-pill ${PAYMENT_STATUS_VI[inv.paymentStatus]?.pill ?? "gray"}`}>
+                              {PAYMENT_STATUS_VI[inv.paymentStatus]?.text ?? inv.paymentStatus}
+                            </span>
+                          </td>
                           <td style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                            <button type="button" className="homi-btn primary" disabled={busy} onClick={() => handleRecordPayment(inv)}>💳 Ghi nhận thu tiền</button>
-                            <button type="button" className="homi-btn" disabled={busy} onClick={() => handleCreditOrDebit(inv, "CREDIT")}>Credit Note</button>
-                            <button type="button" className="homi-btn" disabled={busy} onClick={() => handleCreditOrDebit(inv, "DEBIT")}>Debit Note</button>
+                            <button type="button" className="homi-btn primary" disabled={busy} onClick={() => handleRecordPayment(inv)}>💳 Thu tiền</button>
+                            <button type="button" className="homi-btn" disabled={busy} onClick={() => handleCreditOrDebit(inv, "CREDIT")}>Giảm tiền</button>
+                            <button type="button" className="homi-btn" disabled={busy} onClick={() => handleCreditOrDebit(inv, "DEBIT")}>Thu thêm</button>
                             <button type="button" className="homi-btn" disabled={busy} onClick={() => handleQuickDispute(inv)}>Khiếu nại</button>
                           </td>
                         </tr>
@@ -1197,14 +1276,14 @@ export function HomiWorkspace({
 
               {creditLedger.length > 0 && (
                 <div className="homi-card">
-                  <h3 style={{ marginTop: 0 }}>💰 Sổ cái Ví tiền thừa Người thuê (CreditLedger)</h3>
+                  <h3 style={{ marginTop: 0 }}>💰 Lịch sử Ví tiền thừa của khách</h3>
                   <div className="homi-table-wrap">
                     <table className="homi-table">
-                      <thead><tr><th>Loại giao dịch</th><th>Biến động</th><th>Số dư sau giao dịch</th></tr></thead>
+                      <thead><tr><th>Nội dung</th><th>Số tiền</th><th>Số dư còn lại</th></tr></thead>
                       <tbody>
                         {creditLedger.map((e) => (
                           <tr key={e.id}>
-                            <td><code>{e.entryType}</code></td>
+                            <td>{CREDIT_TYPE_VI[e.entryType] ?? e.entryType}</td>
                             <td className="tabular" style={{ color: "var(--green)", fontWeight: 700 }}>+{formatVnd(e.signedAmount)}</td>
                             <td className="tabular"><strong>{formatVnd(e.balanceAfter)}</strong></td>
                           </tr>
@@ -1217,24 +1296,29 @@ export function HomiWorkspace({
             </div>
           )}
 
-          {/* ==================== TRANG 6: KHÁCH THUÊ ==================== */}
+          {/* ==================== 6. KHÁCH THUÊ ==================== */}
           {page === "tenants" && (
             <div style={{ display: "grid", gap: 16 }}>
+              <div className="homi-page-head">
+                <h2>Khách thuê</h2>
+                <p>Lưu thông tin liên hệ, số CCCD bảo mật và theo dõi số tiền thừa của từng khách.</p>
+              </div>
+
               <form className="homi-card" onSubmit={handleCreateTenant}>
-                <h3 style={{ marginTop: 0 }}>+ Thêm Khách thuê mới (Mã hóa CCCD AES-256-GCM)</h3>
+                <h3 style={{ marginTop: 0 }}>+ Thêm Khách thuê mới</h3>
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 12 }}>
                   <div className="homi-field"><label>Họ và tên *</label><input className="homi-input" required placeholder="Trần Thị Minh" value={tenantForm.fullName} onChange={(e) => setTenantForm({ ...tenantForm, fullName: e.target.value })} /></div>
                   <div className="homi-field"><label>Số điện thoại</label><input className="homi-input" placeholder="0912345678" value={tenantForm.phone} onChange={(e) => setTenantForm({ ...tenantForm, phone: e.target.value })} /></div>
-                  <div className="homi-field"><label>Số CCCD (Mã hóa tự động)</label><input className="homi-input" placeholder="048200012345" value={tenantForm.nationalId} onChange={(e) => setTenantForm({ ...tenantForm, nationalId: e.target.value })} /></div>
+                  <div className="homi-field"><label>Số CCCD</label><input className="homi-input" placeholder="048200012345" value={tenantForm.nationalId} onChange={(e) => setTenantForm({ ...tenantForm, nationalId: e.target.value })} /></div>
                 </div>
-                <button type="submit" className="homi-btn primary" disabled={busy}>Lưu hồ sơ khách thuê</button>
+                <button type="submit" className="homi-btn primary" disabled={busy}>Lưu khách thuê</button>
               </form>
 
               <div className="homi-card">
                 <h3 style={{ marginTop: 0 }}>Danh sách Khách thuê ({tenants.length})</h3>
                 <div className="homi-table-wrap">
                   <table className="homi-table">
-                    <thead><tr><th>Họ tên</th><th>Số điện thoại</th><th>Ví tiền thừa (Credit)</th></tr></thead>
+                    <thead><tr><th>Họ tên</th><th>Số điện thoại</th><th>Tiền thừa đang giữ</th></tr></thead>
                     <tbody>
                       {tenants.map((t) => (
                         <tr key={t.tenantId}>
@@ -1252,25 +1336,30 @@ export function HomiWorkspace({
             </div>
           )}
 
-          {/* ==================== TRANG 7: SỬA CHỮA - BẢO DƯỠNG ==================== */}
+          {/* ==================== 7. BÁO HỎNG & SỬA CHỮA ==================== */}
           {page === "maintenance" && (
             <div style={{ display: "grid", gap: 16 }}>
+              <div className="homi-page-head">
+                <h2>Báo hỏng &amp; Sửa chữa</h2>
+                <p>Tiếp nhận sự cố điện nước, hỏng hóc trong phòng và cập nhật tiến độ xử lý.</p>
+              </div>
+
               <form className="homi-card" onSubmit={handleCreateMaintenance}>
-                <h3 style={{ marginTop: 0 }}>🛠️ Gửi Yêu cầu Sửa chữa / Sự cố Khẩn cấp</h3>
+                <h3 style={{ marginTop: 0 }}>🛠️ Tạo phiếu báo hỏng</h3>
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 12 }}>
                   <div className="homi-field">
-                    <label>Hợp đồng liên quan *</label>
+                    <label>Hợp đồng / Phòng *</label>
                     <select className="homi-select" required value={maintForm.contractId} onChange={(e) => setMaintForm({ ...maintForm, contractId: e.target.value })}>
-                      <option value="">-- Chọn hợp đồng ACTIVE --</option>
+                      <option value="">-- Chọn hợp đồng đang ở --</option>
                       {contracts.filter((c) => c.status === "ACTIVE").map((c) => (
                         <option key={c.id} value={c.id}>{c.contractCode}</option>
                       ))}
                     </select>
                   </div>
                   <div className="homi-field">
-                    <label>Hạng mục</label>
+                    <label>Loại sự cố</label>
                     <select className="homi-select" value={maintForm.category} onChange={(e) => setMaintForm({ ...maintForm, category: e.target.value as typeof maintForm.category })}>
-                      <option value="ELECTRICAL">Điện (Chập/Rò điện)</option>
+                      <option value="ELECTRICAL">Điện (Chập / Rò điện)</option>
                       <option value="PLUMBING">Nước / Ống xả</option>
                       <option value="APPLIANCE">Thiết bị (Điều hòa, nóng lạnh)</option>
                       <option value="STRUCTURAL">Cửa / Khóa / Trần</option>
@@ -1278,41 +1367,41 @@ export function HomiWorkspace({
                     </select>
                   </div>
                   <div className="homi-field">
-                    <label>Mức ưu tiên</label>
+                    <label>Mức độ</label>
                     <select className="homi-select" value={maintForm.reportedPriority} onChange={(e) => setMaintForm({ ...maintForm, reportedPriority: e.target.value as typeof maintForm.reportedPriority })}>
-                      <option value="EMERGENCY">🚨 KHẨN CẤP (EMERGENCY)</option>
-                      <option value="URGENT">Gấp (URGENT)</option>
-                      <option value="NORMAL">Bình thường (NORMAL)</option>
-                      <option value="LOW">Thấp (LOW)</option>
+                      <option value="EMERGENCY">🚨 Khẩn cấp (Nguy hiểm)</option>
+                      <option value="URGENT">Gấp</option>
+                      <option value="NORMAL">Bình thường</option>
+                      <option value="LOW">Thấp</option>
                     </select>
                   </div>
-                  <div className="homi-field"><label>Tiêu đề sự cố *</label><input className="homi-input" required placeholder="Ổ cắm điện có tia lửa" value={maintForm.title} onChange={(e) => setMaintForm({ ...maintForm, title: e.target.value })} /></div>
+                  <div className="homi-field"><label>Tiêu đề *</label><input className="homi-input" required placeholder="Ổ cắm điện có tia lửa" value={maintForm.title} onChange={(e) => setMaintForm({ ...maintForm, title: e.target.value })} /></div>
                 </div>
-                <div className="homi-field"><label>Mô tả chi tiết *</label><textarea className="homi-textarea" rows={2} required placeholder="Mô tả tình trạng sự cố..." value={maintForm.description} onChange={(e) => setMaintForm({ ...maintForm, description: e.target.value })} /></div>
-                <button type="submit" className="homi-btn primary" disabled={busy}>Gửi yêu cầu sửa chữa</button>
+                <div className="homi-field"><label>Mô tả chi tiết *</label><textarea className="homi-textarea" rows={2} required placeholder="Mô tả tình trạng hỏng hóc..." value={maintForm.description} onChange={(e) => setMaintForm({ ...maintForm, description: e.target.value })} /></div>
+                <button type="submit" className="homi-btn primary" disabled={busy}>Gửi phiếu báo hỏng</button>
               </form>
 
               <div className="homi-card">
                 <h3 style={{ marginTop: 0 }}>Danh sách Phiếu sửa chữa ({maintenanceList.length})</h3>
                 <div className="homi-table-wrap">
                   <table className="homi-table">
-                    <thead><tr><th>Tiêu đề</th><th>Hạng mục</th><th>Ưu tiên</th><th>Trạng thái</th><th>Chuyển bước</th></tr></thead>
+                    <thead><tr><th>Sự cố</th><th>Loại</th><th>Mức độ</th><th>Trạng thái</th><th>Cập nhật</th></tr></thead>
                     <tbody>
                       {maintenanceList.map((m) => (
                         <tr key={m.id}>
-                          <td><strong>{m.title}</strong><div style={{ fontSize: "0.8rem", color: "var(--text-muted)" }}>{m.description}</div></td>
-                          <td>{m.category}</td>
-                          <td><span className={`homi-pill ${m.reportedPriority === "EMERGENCY" ? "red" : "amber"}`}>{m.reportedPriority}</span></td>
-                          <td><span className="homi-pill blue">{m.status}</span></td>
+                          <td><strong>{m.title}</strong><div style={{ fontSize: "0.86rem", color: "var(--text-muted)" }}>{m.description}</div></td>
+                          <td>{MAINT_CATEGORY_VI[m.category] ?? m.category}</td>
+                          <td><span className={`homi-pill ${MAINT_PRIORITY_VI[m.reportedPriority]?.pill ?? "amber"}`}>{MAINT_PRIORITY_VI[m.reportedPriority]?.text ?? m.reportedPriority}</span></td>
+                          <td><span className="homi-pill blue">{MAINT_STATUS_VI[m.status] ?? m.status}</span></td>
                           <td>
                             {m.status === "SUBMITTED" && (
                               <button type="button" className="homi-btn" onClick={async () => { await transitionMaintenanceStatus(accessToken, m.id, { targetStatus: "ACKNOWLEDGED" }); await loadHouseDetails(selectedHouseId); }}>Tiếp nhận</button>
                             )}
                             {m.status === "ACKNOWLEDGED" && (
-                              <button type="button" className="homi-btn" onClick={async () => { await transitionMaintenanceStatus(accessToken, m.id, { targetStatus: "IN_PROGRESS" }); await loadHouseDetails(selectedHouseId); }}>Đang sửa</button>
+                              <button type="button" className="homi-btn" onClick={async () => { await transitionMaintenanceStatus(accessToken, m.id, { targetStatus: "IN_PROGRESS" }); await loadHouseDetails(selectedHouseId); }}>Bắt đầu sửa</button>
                             )}
                             {m.status === "IN_PROGRESS" && (
-                              <button type="button" className="homi-btn primary" onClick={async () => { await transitionMaintenanceStatus(accessToken, m.id, { targetStatus: "RESOLVED" }); await loadHouseDetails(selectedHouseId); }}>Hoàn thành</button>
+                              <button type="button" className="homi-btn primary" onClick={async () => { await transitionMaintenanceStatus(accessToken, m.id, { targetStatus: "RESOLVED" }); await loadHouseDetails(selectedHouseId); }}>Đã sửa xong</button>
                             )}
                           </td>
                         </tr>
@@ -1324,34 +1413,39 @@ export function HomiWorkspace({
             </div>
           )}
 
-          {/* ==================== TRANG 8: CÀI ĐẶT TÒA NHÀ & BIỂU GIÁ ==================== */}
+          {/* ==================== 8. KHU TRỌ & BẢNG GIÁ ==================== */}
           {page === "settings" && (
             <div style={{ display: "grid", gap: 16 }}>
+              <div className="homi-page-head">
+                <h2>Khu trọ &amp; Bảng giá điện nước</h2>
+                <p>Thêm khu nhà trọ mới và cài đặt bảng giá điện nước áp dụng cho từng giai đoạn.</p>
+              </div>
+
               <form className="homi-card" onSubmit={handleCreateHouse}>
                 <h3 style={{ marginTop: 0 }}>🏢 Thêm Khu nhà trọ mới</h3>
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 12 }}>
                   <div className="homi-field"><label>Mã khu trọ *</label><input className="homi-input" required placeholder="HOMI-02" value={houseForm.code} onChange={(e) => setHouseForm({ ...houseForm, code: e.target.value })} /></div>
                   <div className="homi-field"><label>Tên khu trọ *</label><input className="homi-input" required placeholder="Nhà trọ Homi Hải Châu" value={houseForm.name} onChange={(e) => setHouseForm({ ...houseForm, name: e.target.value })} /></div>
                   <div className="homi-field"><label>Địa chỉ *</label><input className="homi-input" required placeholder="45 Lê Duẩn, Đà Nẵng" value={houseForm.addressLine} onChange={(e) => setHouseForm({ ...houseForm, addressLine: e.target.value })} /></div>
-                  <div className="homi-field"><label>SĐT khẩn cấp</label><input className="homi-input" placeholder="0905111222" value={houseForm.emergencyContactPhone} onChange={(e) => setHouseForm({ ...houseForm, emergencyContactPhone: e.target.value })} /></div>
+                  <div className="homi-field"><label>SĐT liên hệ khẩn</label><input className="homi-input" placeholder="0905111222" value={houseForm.emergencyContactPhone} onChange={(e) => setHouseForm({ ...houseForm, emergencyContactPhone: e.target.value })} /></div>
                 </div>
                 <button type="submit" className="homi-btn primary" disabled={busy}>Tạo khu nhà trọ</button>
               </form>
 
               <div className="homi-card">
                 <div className="homi-toolbar">
-                  <h3 style={{ margin: 0 }}>⚡ Biểu giá Điện / Nước có phiên bản (v1 → v2)</h3>
-                  <button type="button" className="homi-btn primary" disabled={busy} onClick={handleQuick5TierTariff}>+ Tạo biểu giá điện 5 bậc chuẩn luật</button>
+                  <h3 style={{ margin: 0 }}>⚡ Bảng giá Điện / Nước</h3>
+                  <button type="button" className="homi-btn primary" disabled={busy} onClick={handleQuick5TierTariff}>+ Thêm bảng giá điện 5 bậc</button>
                 </div>
                 <div className="homi-table-wrap">
                   <table className="homi-table">
-                    <thead><tr><th>Loại</th><th>Phiên bản</th><th>Phương pháp tính</th><th>Hiệu lực từ</th><th>Kết thúc</th></tr></thead>
+                    <thead><tr><th>Dịch vụ</th><th>Bản giá</th><th>Cách tính</th><th>Áp dụng từ</th><th>Đến ngày</th></tr></thead>
                     <tbody>
                       {tariffs.map((t) => (
                         <tr key={t.id}>
-                          <td><strong>{t.utilityType}</strong></td>
-                          <td><span className="homi-pill blue">v{t.versionNo}</span></td>
-                          <td>{t.pricingMethod}</td>
+                          <td><strong>{t.utilityType === "ELECTRICITY" ? "Điện" : "Nước"}</strong></td>
+                          <td><span className="homi-pill blue">Đợt {t.versionNo}</span></td>
+                          <td>{TARIFF_METHOD_VI[t.pricingMethod] ?? t.pricingMethod}</td>
                           <td className="tabular">{t.effectiveFrom}</td>
                           <td className="tabular">{t.effectiveTo ?? "Đang áp dụng"}</td>
                         </tr>
@@ -1365,14 +1459,14 @@ export function HomiWorkspace({
         </main>
       </div>
 
-      {/* ==================== MODAL TÌM NHANH ⌘K ==================== */}
+      {/* ==================== TÌM NHANH ==================== */}
       {showQuickSearch && (
         <div className="homi-modal-backdrop" onClick={() => setShowQuickSearch(false)}>
           <div className="homi-modal" onClick={(e) => e.stopPropagation()}>
             <input
               autoFocus
               className="homi-input"
-              placeholder="Gõ tên trang hoặc thao tác (vd: phòng, hóa đơn, AI)..."
+              placeholder="Gõ tên mục muốn mở (vd: phòng, hóa đơn, điện nước)..."
               value={quickQuery}
               onChange={(e) => setQuickQuery(e.target.value)}
             />
@@ -1392,7 +1486,7 @@ export function HomiWorkspace({
                     }}
                   >
                     <span><strong>{item.label}</strong></span>
-                    <span style={{ fontSize: "0.8rem", color: "var(--text-muted)" }}>{item.hint}</span>
+                    <span style={{ fontSize: "0.84rem", color: "var(--text-muted)" }}>{item.hint}</span>
                   </button>
                 ))}
             </div>
@@ -1400,21 +1494,21 @@ export function HomiWorkspace({
         </div>
       )}
 
-      {/* ==================== MODAL SỔ CÁI TIỀN CỌC ==================== */}
+      {/* ==================== LỊCH SỬ TIỀN CỌC ==================== */}
       {selectedDeposits && (
         <div className="homi-modal-backdrop" onClick={() => setSelectedDeposits(null)}>
           <div className="homi-modal" onClick={(e) => e.stopPropagation()}>
             <div className="homi-toolbar">
-              <h3 style={{ margin: 0 }}>📒 Sổ cái Tiền cọc — {selectedDeposits.contractCode}</h3>
+              <h3 style={{ margin: 0 }}>📒 Lịch sử Tiền cọc — {selectedDeposits.contractCode}</h3>
               <button type="button" className="homi-btn" onClick={() => setSelectedDeposits(null)}>Đóng</button>
             </div>
             <div className="homi-table-wrap">
               <table className="homi-table">
-                <thead><tr><th>Loại</th><th>Biến động</th><th>Số dư sau</th><th>Mô tả</th></tr></thead>
+                <thead><tr><th>Giao dịch</th><th>Số tiền</th><th>Cọc còn giữ</th><th>Ghi chú</th></tr></thead>
                 <tbody>
                   {selectedDeposits.items.map((d) => (
                     <tr key={d.id}>
-                      <td><code>{d.txType}</code></td>
+                      <td><strong>{DEPOSIT_TYPE_VI[d.txType] ?? d.txType}</strong></td>
                       <td className="tabular" style={{ fontWeight: 700, color: d.signedAmount >= 0 ? "var(--green)" : "var(--red)" }}>
                         {d.signedAmount >= 0 ? "+" : ""}{formatVnd(d.signedAmount)}
                       </td>
@@ -1429,10 +1523,10 @@ export function HomiWorkspace({
         </div>
       )}
 
-      {/* ==================== MOBILE BOTTOM BAR 5 TAB GIỐNG 5F ==================== */}
+      {/* ==================== THANH ĐIỀU HƯỚNG ĐIỆN THOẠI ==================== */}
       <nav className="homi-mobile-nav">
         <button type="button" className={page === "rooms" ? "active" : ""} onClick={() => setPage("rooms")}>🚪<span>Phòng</span></button>
-        <button type="button" className={page === "metering" ? "active" : ""} onClick={() => setPage("metering")}>⚡<span>Ghi số</span></button>
+        <button type="button" className={page === "metering" ? "active" : ""} onClick={() => setPage("metering")}>⚡<span>Điện nước</span></button>
         <button type="button" className={page === "overview" ? "active" : ""} onClick={() => setPage("overview")}>📊<span>Tổng quan</span></button>
         <button type="button" className={page === "invoices" ? "active" : ""} onClick={() => setPage("invoices")}>🧾<span>Hóa đơn</span></button>
         <button type="button" className={page === "maintenance" ? "active" : ""} onClick={() => setPage("maintenance")}>🛠️<span>Sửa chữa</span></button>

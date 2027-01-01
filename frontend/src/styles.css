@@ -8,49 +8,50 @@
   --primary: #2563eb;
   --primary-hover: #1d4ed8;
   --primary-soft: #eff6ff;
-  --bg-app: #f4f6f9;
+  --bg-app: #f3f5f9;
   --bg-surface: #ffffff;
-  --bg-subtle: #f8fafc;
-  --border: #e2e8f0;
+  --bg-subtle: #f1f5f9;
+  --border: #cbd5e1;
   --text-main: #0f172a;
-  --text-muted: #64748b;
-  --green: #16a34a;
+  --text-muted: #475569;
+  --green: #15803d;
   --green-soft: #dcfce7;
-  --amber: #d97706;
+  --amber: #b45309;
   --amber-soft: #fef3c7;
-  --red: #dc2626;
+  --red: #b91c1c;
   --red-soft: #fee2e2;
-  --purple: #7c3aed;
+  --purple: #6d28d9;
   --purple-soft: #f3e8ff;
   --radius: 12px;
-  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
-  --shadow-md: 0 8px 24px rgba(15, 23, 42, 0.08);
+  --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.06);
+  --shadow-md: 0 10px 26px rgba(15, 23, 42, 0.1);
   font-family: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  font-size: 14px;
+  font-size: 15px;
 }
 
 [data-theme="dark"] {
   --bg-app: #0b1120;
   --bg-surface: #111827;
   --bg-subtle: #1e293b;
-  --border: #1f2937;
+  --border: #334155;
   --text-main: #f8fafc;
-  --text-muted: #94a3b8;
-  --primary-soft: rgba(37, 99, 235, 0.18);
-  --green-soft: rgba(22, 163, 74, 0.18);
-  --amber-soft: rgba(217, 119, 6, 0.18);
-  --red-soft: rgba(220, 38, 38, 0.2);
+  --text-muted: #cbd5e1;
+  --primary-soft: rgba(59, 130, 246, 0.24);
+  --green-soft: rgba(34, 197, 94, 0.22);
+  --amber-soft: rgba(245, 158, 11, 0.22);
+  --red-soft: rgba(239, 68, 68, 0.24);
 }
 
-[data-font="sm"] { font-size: 13px; }
-[data-font="md"] { font-size: 14px; }
-[data-font="lg"] { font-size: 15.5px; }
+[data-font="sm"] { font-size: 14px; }
+[data-font="md"] { font-size: 15px; }
+[data-font="lg"] { font-size: 16.5px; }
 
 * { box-sizing: border-box; }
 body {
   margin: 0;
   background: var(--bg-app);
   color: var(--text-main);
+  line-height: 1.5;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -316,8 +317,25 @@ body {
   background: var(--bg-surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 18px;
+  padding: 20px 22px;
   box-shadow: var(--shadow-sm);
+}
+
+.homi-page-head {
+  margin-bottom: 16px;
+}
+
+.homi-page-head h2 {
+  margin: 0 0 4px;
+  font-size: 1.35rem;
+  font-weight: 800;
+  color: var(--text-main);
+}
+
+.homi-page-head p {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.92rem;
 }
 
 .homi-kpi-grid {
@@ -430,16 +448,22 @@ body {
 
 .homi-input, .homi-select, .homi-textarea {
   width: 100%;
-  padding: 9px 12px;
+  padding: 10px 12px;
   border-radius: 8px;
-  border: 1px solid var(--border);
+  border: 1.5px solid var(--border);
   background: var(--bg-surface);
   color: var(--text-main);
-  font-size: 0.92rem;
+  font-size: 0.95rem;
 }
 
-.homi-field { display: grid; gap: 5px; margin-bottom: 12px; }
-.homi-field label { font-size: 0.83rem; font-weight: 600; color: var(--text-main); }
+.homi-input:focus, .homi-select:focus, .homi-textarea:focus {
+  outline: none;
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px var(--primary-soft);
+}
+
+.homi-field { display: grid; gap: 6px; margin-bottom: 12px; }
+.homi-field label { font-size: 0.88rem; font-weight: 600; color: var(--text-main); }
 
 .homi-toolbar {
   display: flex;
@@ -462,15 +486,16 @@ body {
 }
 
 .homi-table th, .homi-table td {
-  padding: 10px 12px;
+  padding: 12px 14px;
   border-bottom: 1px solid var(--border);
   text-align: left;
+  color: var(--text-main);
 }
 
 .homi-table th {
-  font-size: 0.78rem;
-  text-transform: uppercase;
-  color: var(--text-muted);
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--text-main);
   background: var(--bg-subtle);
 }
 

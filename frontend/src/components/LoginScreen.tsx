@@ -13,10 +13,8 @@ interface LoginScreenProps {
 }
 
 /**
- * Màn hình Đăng nhập & Đăng ký chia đôi 2 cột chuẩn bố cục 5F dành cho thương hiệu Homi.
- * - Cột trái: Nền xanh dương chuyển sắc hiện đại + 4 giá trị cốt lõi của Homi.
- * - Cột phải: Hộp "Dùng thử nhanh 1-Click" gọi thẳng API Demo Backend (is_demo = true)
- *   kèm biểu mẫu Đăng nhập / Đăng ký Chủ trọ thực tế.
+ * Màn hình Đăng nhập & Đăng ký của Homi:
+ * - Thiết kế chữ rõ nét, ngôn ngữ gần gũi, bỏ toàn bộ thuật ngữ kỹ thuật.
  */
 export function LoginScreen({ onAuthenticated, onDemoStarted }: LoginScreenProps) {
   const [mode, setMode] = useState<"login" | "register">("login");
@@ -56,7 +54,7 @@ export function LoginScreen({ onAuthenticated, onDemoStarted }: LoginScreenProps
       const demo = await startLandlordDemo();
       onDemoStarted(demo);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Không thể khởi tạo phiên Demo");
+      setError(err instanceof Error ? err.message : "Không thể tạo phiên dùng thử");
     } finally {
       setBusy(false);
     }
@@ -73,15 +71,15 @@ export function LoginScreen({ onAuthenticated, onDemoStarted }: LoginScreenProps
         <div className="homi-hero-copy">
           <h1>Quản lý nhà trọ gọn trong một ứng dụng</h1>
           <ul className="homi-hero-bullets">
-            <li>✓ Sơ đồ phòng trống / đang thuê / bảo trì nhìn là thấy ngay</li>
-            <li>✓ Chụp ảnh đồng hồ điện nước, Vision AI tự đọc số &amp; duyệt Maker–Checker</li>
-            <li>✓ Hóa đơn có mã VietQR chuyển khoản, ví tiền thừa &amp; sổ cái cọc bất biến</li>
-            <li>✓ Cảnh báo sự cố chập điện khẩn cấp, khiếu nại &amp; hợp đồng sắp hết hạn</li>
+            <li>✓ Sơ đồ phòng trống, đang thuê và đang sửa nhìn là thấy ngay</li>
+            <li>✓ Chụp ảnh đồng hồ điện nước, tự đọc số và kiểm tra nhanh</li>
+            <li>✓ Tự tính hóa đơn hàng tháng kèm mã chuyển khoản VietQR</li>
+            <li>✓ Quản lý hợp đồng, tiền cọc, ví tiền thừa và báo hỏng phòng</li>
           </ul>
         </div>
 
         <div className="homi-hero-footer">
-          Dùng tốt trên điện thoại · Dữ liệu mã hóa AES-256-GCM · PostgreSQL 16 + Spring Boot 4
+          Dùng mượt trên điện thoại · Lưu trữ an toàn · Dành cho chủ trọ 5–30 phòng
         </div>
       </section>
 
@@ -90,17 +88,17 @@ export function LoginScreen({ onAuthenticated, onDemoStarted }: LoginScreenProps
           <h2>{mode === "login" ? "Chào mừng trở lại" : "Tạo tài khoản Chủ trọ"}</h2>
           <p className="homi-login-subtitle">
             {mode === "login"
-              ? "Nhập tài khoản Homi của bạn hoặc trải nghiệm ngay với 1 chạm."
-              : "Khởi tạo khu trọ và quản lý phòng chỉ trong 30 giây."}
+              ? "Đăng nhập tài khoản Homi hoặc bấm dùng thử ngay."
+              : "Tạo tài khoản để bắt đầu quản lý khu trọ của bạn."}
           </p>
 
           <div className="homi-demo-banner">
             <div>
-              <strong style={{ display: "block", fontSize: "0.88rem" }}>
-                Trải nghiệm ngay (Recruiter Demo)
+              <strong style={{ display: "block", fontSize: "0.92rem" }}>
+                Dùng thử ngay không cần đăng ký
               </strong>
-              <span style={{ fontSize: "0.8rem", color: "var(--text-muted)" }}>
-                Tạo sẵn Khu trọ, Phòng, Hợp đồng, Hóa đơn VietQR &amp; Sự cố khẩn cấp
+              <span style={{ fontSize: "0.84rem", color: "var(--text-muted)" }}>
+                Có sẵn nhà trọ, phòng, hợp đồng và hóa đơn mẫu để xem thử
               </span>
             </div>
             <button
@@ -109,7 +107,7 @@ export function LoginScreen({ onAuthenticated, onDemoStarted }: LoginScreenProps
               disabled={busy}
               onClick={handleOneClickDemo}
             >
-              {busy ? "Đang tạo..." : "Dùng thử 1-Click"}
+              {busy ? "Đang mở..." : "Dùng thử ngay"}
             </button>
           </div>
 
@@ -133,7 +131,7 @@ export function LoginScreen({ onAuthenticated, onDemoStarted }: LoginScreenProps
                   />
                 </div>
                 <div className="homi-field">
-                  <label>Số điện thoại liên hệ *</label>
+                  <label>Số điện thoại *</label>
                   <input
                     className="homi-input"
                     required
@@ -146,7 +144,7 @@ export function LoginScreen({ onAuthenticated, onDemoStarted }: LoginScreenProps
             )}
 
             <div className="homi-field">
-              <label>Email / Tên tài khoản *</label>
+              <label>Email đăng nhập *</label>
               <input
                 className="homi-input"
                 required
@@ -163,7 +161,7 @@ export function LoginScreen({ onAuthenticated, onDemoStarted }: LoginScreenProps
                 type="password"
                 required
                 minLength={8}
-                placeholder="••••••••"
+                placeholder="Tối thiểu 8 ký tự"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
               />
@@ -172,7 +170,7 @@ export function LoginScreen({ onAuthenticated, onDemoStarted }: LoginScreenProps
             <button
               type="submit"
               className="homi-btn primary"
-              style={{ width: "100%", padding: "11px 16px", marginTop: 6 }}
+              style={{ width: "100%", padding: "12px 16px", marginTop: 6 }}
               disabled={busy}
             >
               {busy
@@ -184,7 +182,7 @@ export function LoginScreen({ onAuthenticated, onDemoStarted }: LoginScreenProps
           </form>
 
           <p style={{ textAlign: "center", marginTop: 18, color: "var(--text-muted)" }}>
-            {mode === "login" ? "Bạn chưa có tài khoản? " : "Đã có tài khoản Homi? "}
+            {mode === "login" ? "Bạn chưa có tài khoản? " : "Đã có tài khoản? "}
             <button
               type="button"
               style={{
@@ -203,8 +201,8 @@ export function LoginScreen({ onAuthenticated, onDemoStarted }: LoginScreenProps
             </button>
           </p>
 
-          <p style={{ textAlign: "center", marginTop: 28, fontSize: "0.78rem", color: "var(--text-muted)" }}>
-            © 2027 Homi Platform · Bảo mật JWT &amp; PostgreSQL 16
+          <p style={{ textAlign: "center", marginTop: 24, fontSize: "0.8rem", color: "var(--text-muted)" }}>
+            © 2027 Homi · Phần mềm quản lý nhà trọ
           </p>
         </div>
       </section>
