@@ -72,4 +72,9 @@ public class TenantAccount {
     public BigDecimal getCachedCreditBalance() { return cachedCreditBalance; }
     public BigDecimal getReservedCreditBalance() { return reservedCreditBalance; }
     public String getStatus() { return status; }
+
+    public void setCachedCreditBalance(BigDecimal cachedCreditBalance) {
+        this.cachedCreditBalance = cachedCreditBalance;
+        this.updatedAt = OffsetDateTime.now();
+    }
 }
