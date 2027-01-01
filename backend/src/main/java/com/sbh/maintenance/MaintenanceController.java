@@ -1,6 +1,6 @@
 package com.sbh.maintenance;
 
-import com.sbh.identity.AuthenticatedUser;
+import com.sbh.shared.security.CurrentUser;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotBlank;
@@ -11,6 +11,7 @@ import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -37,10 +38,10 @@ public class MaintenanceController {
     @PostMapping("/maintenance-requests")
     @ResponseStatus(HttpStatus.CREATED)
     public MaintenanceService.MaintenanceResponse createRequest(
-            @AuthenticationPrincipal AuthenticatedUser user,
+            @AuthenticationPrincipal Jwt jwt,
             @Valid @RequestBody CreateRequestBody body) {
         return maintenanceService.createRequest(
-                user.userId(),
+                CurrentUser.userId(jwt),
                 new MaintenanceService.CreateMaintenanceCommand(
                         body.contractId(),
                         body.locationType(),
@@ -53,18 +54,18 @@ public class MaintenanceController {
 
     @GetMapping("/boarding-houses/{boardingHouseId}/maintenance-requests")
     public List<MaintenanceRequest> listRequests(
-            @AuthenticationPrincipal AuthenticatedUser user,
+            @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID boardingHouseId) {
-        return maintenanceService.listByBoardingHouse(user.userId(), boardingHouseId);
+        return maintenanceService.listByBoardingHouse(CurrentUser.userId(jwt), boardingHouseId);
     }
 
     @PatchMapping("/maintenance-requests/{requestId}/status")
     public MaintenanceRequest transitionStatus(
-            @AuthenticationPrincipal AuthenticatedUser user,
+            @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID requestId,
             @Valid @RequestBody TransitionRequestBody body) {
         return maintenanceService.transitionStatus(
-                user.userId(),
+                CurrentUser.userId(jwt),
                 requestId,
                 new MaintenanceService.TransitionCommand(
                         body.targetStatus(), body.reason(), body.assignedTechnician(), body.landlordNote()));
@@ -73,11 +74,11 @@ public class MaintenanceController {
     @PostMapping("/maintenance-requests/{requestId}/costs")
     @ResponseStatus(HttpStatus.CREATED)
     public MaintenanceCost recordCost(
-            @AuthenticationPrincipal AuthenticatedUser user,
+            @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID requestId,
             @Valid @RequestBody RecordCostBody body) {
         return maintenanceService.recordOperationalCost(
-                user.userId(),
+                CurrentUser.userId(jwt),
                 requestId,
                 new MaintenanceService.RecordCostCommand(
                         body.costCategory(), body.description(), body.amount(), body.responsibilityType()));
@@ -85,9 +86,9 @@ public class MaintenanceController {
 
     @GetMapping("/maintenance-requests/{requestId}/work-logs")
     public List<MaintenanceWorkLog> listWorkLogs(
-            @AuthenticationPrincipal AuthenticatedUser user,
+            @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID requestId) {
-        return maintenanceService.listWorkLogs(user.userId(), requestId);
+        return maintenanceService.listWorkLogs(CurrentUser.userId(jwt), requestId);
     }
 
     public record CreateRequestBody(

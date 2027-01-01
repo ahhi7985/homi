@@ -3,7 +3,7 @@ package com.sbh.orchestration;
 import com.sbh.contract.Contract;
 import com.sbh.contract.ContractService;
 import com.sbh.contract.DepositTransaction;
-import com.sbh.identity.AuthenticatedUser;
+import com.sbh.shared.security.CurrentUser;
 import com.sbh.property.Room;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMin;
@@ -17,6 +17,7 @@ import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -46,26 +47,26 @@ public class ContractController {
     @PostMapping("/tenants")
     @ResponseStatus(HttpStatus.CREATED)
     public ContractService.TenantAccountView createTenant(
-            @AuthenticationPrincipal AuthenticatedUser user,
+            @AuthenticationPrincipal Jwt jwt,
             @Valid @RequestBody CreateTenantRequest request) {
         return contractService.createTenant(
-                user.userId(),
+                CurrentUser.userId(jwt),
                 new ContractService.CreateTenantCommand(
                         request.fullName(), request.phone(), request.nationalId(), request.linkedUserId()));
     }
 
     @GetMapping("/tenants")
-    public List<ContractService.TenantAccountView> listTenants(@AuthenticationPrincipal AuthenticatedUser user) {
-        return contractService.listTenants(user.userId());
+    public List<ContractService.TenantAccountView> listTenants(@AuthenticationPrincipal Jwt jwt) {
+        return contractService.listTenants(CurrentUser.userId(jwt));
     }
 
     @PostMapping("/contracts")
     @ResponseStatus(HttpStatus.CREATED)
     public Contract createDraftContract(
-            @AuthenticationPrincipal AuthenticatedUser user,
+            @AuthenticationPrincipal Jwt jwt,
             @Valid @RequestBody CreateContractRequest request) {
         return contractService.createDraftContract(
-                user.userId(),
+                CurrentUser.userId(jwt),
                 new ContractService.CreateContractCommand(
                         request.roomId(),
                         request.tenantAccountId(),
@@ -80,19 +81,19 @@ public class ContractController {
 
     @GetMapping("/boarding-houses/{boardingHouseId}/contracts")
     public List<Contract> listContracts(
-            @AuthenticationPrincipal AuthenticatedUser user,
+            @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID boardingHouseId) {
-        return contractService.listContracts(user.userId(), boardingHouseId);
+        return contractService.listContracts(CurrentUser.userId(jwt), boardingHouseId);
     }
 
     @PostMapping("/contracts/{contractId}/activate")
     public Contract activateContract(
-            @AuthenticationPrincipal AuthenticatedUser user,
+            @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID contractId,
             @RequestBody(required = false) ActivateRequest request) {
         ActivateRequest req = request == null ? new ActivateRequest(null, null, "{}", null) : request;
         return contractLifecycleUseCase.activateContract(
-                user.userId(),
+                CurrentUser.userId(jwt),
                 contractId,
                 new ContractLifecycleUseCase.ActivateContractCommand(
                         req.moveInAt(), req.initialDepositCollected(), req.checklistJson(), req.notes()));
@@ -100,14 +101,14 @@ public class ContractController {
 
     @PostMapping("/contracts/{contractId}/move-out")
     public Contract completeMoveOut(
-            @AuthenticationPrincipal AuthenticatedUser user,
+            @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID contractId,
             @RequestBody(required = false) MoveOutRequest request) {
         MoveOutRequest req = request == null
                 ? new MoveOutRequest(null, false, BigDecimal.ZERO, null, true, Room.RoomStatus.AVAILABLE, "{}", null, "Kết thúc hợp đồng")
                 : request;
         return contractLifecycleUseCase.completeMoveOut(
-                user.userId(),
+                CurrentUser.userId(jwt),
                 contractId,
                 new ContractLifecycleUseCase.MoveOutCommand(
                         req.moveOutAt(),
@@ -123,9 +124,9 @@ public class ContractController {
 
     @GetMapping("/contracts/{contractId}/deposits")
     public List<DepositTransaction> listDeposits(
-            @AuthenticationPrincipal AuthenticatedUser user,
+            @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID contractId) {
-        return contractService.listDeposits(user.userId(), contractId);
+        return contractService.listDeposits(CurrentUser.userId(jwt), contractId);
     }
 
     public record CreateTenantRequest(
