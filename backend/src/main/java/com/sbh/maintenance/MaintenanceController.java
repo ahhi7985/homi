@@ -41,7 +41,7 @@ public class MaintenanceController {
             @AuthenticationPrincipal Jwt jwt,
             @Valid @RequestBody CreateRequestBody body) {
         return maintenanceService.createRequest(
-                CurrentUser.userId(jwt),
+                CurrentUser.from(jwt).userId(),
                 new MaintenanceService.CreateMaintenanceCommand(
                         body.contractId(),
                         body.locationType(),
@@ -56,7 +56,7 @@ public class MaintenanceController {
     public List<MaintenanceRequest> listRequests(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID boardingHouseId) {
-        return maintenanceService.listByBoardingHouse(CurrentUser.userId(jwt), boardingHouseId);
+        return maintenanceService.listByBoardingHouse(CurrentUser.from(jwt).userId(), boardingHouseId);
     }
 
     @PatchMapping("/maintenance-requests/{requestId}/status")
@@ -65,7 +65,7 @@ public class MaintenanceController {
             @PathVariable UUID requestId,
             @Valid @RequestBody TransitionRequestBody body) {
         return maintenanceService.transitionStatus(
-                CurrentUser.userId(jwt),
+                CurrentUser.from(jwt).userId(),
                 requestId,
                 new MaintenanceService.TransitionCommand(
                         body.targetStatus(), body.reason(), body.assignedTechnician(), body.landlordNote()));
@@ -78,7 +78,7 @@ public class MaintenanceController {
             @PathVariable UUID requestId,
             @Valid @RequestBody RecordCostBody body) {
         return maintenanceService.recordOperationalCost(
-                CurrentUser.userId(jwt),
+                CurrentUser.from(jwt).userId(),
                 requestId,
                 new MaintenanceService.RecordCostCommand(
                         body.costCategory(), body.description(), body.amount(), body.responsibilityType()));
@@ -88,7 +88,7 @@ public class MaintenanceController {
     public List<MaintenanceWorkLog> listWorkLogs(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID requestId) {
-        return maintenanceService.listWorkLogs(CurrentUser.userId(jwt), requestId);
+        return maintenanceService.listWorkLogs(CurrentUser.from(jwt).userId(), requestId);
     }
 
     public record CreateRequestBody(

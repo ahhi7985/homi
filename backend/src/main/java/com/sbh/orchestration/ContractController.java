@@ -50,14 +50,14 @@ public class ContractController {
             @AuthenticationPrincipal Jwt jwt,
             @Valid @RequestBody CreateTenantRequest request) {
         return contractService.createTenant(
-                CurrentUser.userId(jwt),
+                CurrentUser.from(jwt).userId(),
                 new ContractService.CreateTenantCommand(
                         request.fullName(), request.phone(), request.nationalId(), request.linkedUserId()));
     }
 
     @GetMapping("/tenants")
     public List<ContractService.TenantAccountView> listTenants(@AuthenticationPrincipal Jwt jwt) {
-        return contractService.listTenants(CurrentUser.userId(jwt));
+        return contractService.listTenants(CurrentUser.from(jwt).userId());
     }
 
     @PostMapping("/contracts")
@@ -66,7 +66,7 @@ public class ContractController {
             @AuthenticationPrincipal Jwt jwt,
             @Valid @RequestBody CreateContractRequest request) {
         return contractService.createDraftContract(
-                CurrentUser.userId(jwt),
+                CurrentUser.from(jwt).userId(),
                 new ContractService.CreateContractCommand(
                         request.roomId(),
                         request.tenantAccountId(),
@@ -83,7 +83,7 @@ public class ContractController {
     public List<Contract> listContracts(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID boardingHouseId) {
-        return contractService.listContracts(CurrentUser.userId(jwt), boardingHouseId);
+        return contractService.listContracts(CurrentUser.from(jwt).userId(), boardingHouseId);
     }
 
     @PostMapping("/contracts/{contractId}/activate")
@@ -93,7 +93,7 @@ public class ContractController {
             @RequestBody(required = false) ActivateRequest request) {
         ActivateRequest req = request == null ? new ActivateRequest(null, null, "{}", null) : request;
         return contractLifecycleUseCase.activateContract(
-                CurrentUser.userId(jwt),
+                CurrentUser.from(jwt).userId(),
                 contractId,
                 new ContractLifecycleUseCase.ActivateContractCommand(
                         req.moveInAt(), req.initialDepositCollected(), req.checklistJson(), req.notes()));
@@ -108,7 +108,7 @@ public class ContractController {
                 ? new MoveOutRequest(null, false, BigDecimal.ZERO, null, true, Room.RoomStatus.AVAILABLE, "{}", null, "Kết thúc hợp đồng")
                 : request;
         return contractLifecycleUseCase.completeMoveOut(
-                CurrentUser.userId(jwt),
+                CurrentUser.from(jwt).userId(),
                 contractId,
                 new ContractLifecycleUseCase.MoveOutCommand(
                         req.moveOutAt(),
@@ -126,7 +126,7 @@ public class ContractController {
     public List<DepositTransaction> listDeposits(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID contractId) {
-        return contractService.listDeposits(CurrentUser.userId(jwt), contractId);
+        return contractService.listDeposits(CurrentUser.from(jwt).userId(), contractId);
     }
 
     public record CreateTenantRequest(
