@@ -37,6 +37,19 @@ public class ContractQueryFacade {
                 c.getTenantAccountId(), ta.getPrimaryTenantId(), c.isDemo());
     }
 
+    @Transactional
+    public BigDecimal adjustTenantCreditBalance(UUID landlordId, UUID tenantAccountId, BigDecimal delta) {
+        TenantAccount ta = tenantAccountRepository.findByIdAndLandlordId(tenantAccountId, landlordId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Tenant account not found"));
+        BigDecimal next = ta.getCachedCreditBalance().add(delta);
+        if (next.compareTo(BigDecimal.ZERO) < 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Insufficient tenant credit balance");
+        }
+        ta.setCachedCreditBalance(next);
+        tenantAccountRepository.save(ta);
+        return next;
+    }
+
     public record ActiveContractInfo(
             UUID contractId,
             UUID landlordId,
