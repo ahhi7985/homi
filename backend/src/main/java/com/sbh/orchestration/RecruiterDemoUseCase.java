@@ -65,10 +65,22 @@ public class RecruiterDemoUseCase {
         AuthService.AuthSessionResult session = authService.issueNewSession(user, deviceFingerprint);
 
         BoardingHouse bh = boardingHouseService.create(
-                user.getId(), "DEMO-" + shortId.toUpperCase(), "Nha Tro Thong Minh Demo", "123 Nguyen Van Linh, Da Nang", null);
+                user.getId(),
+                new BoardingHouseService.CreateBoardingHouseCommand(
+                        "DEMO-" + shortId.toUpperCase(),
+                        "Nha Tro Thong Minh Demo",
+                        "123 Nguyen Van Linh, Da Nang",
+                        null, null, "Da Nang",
+                        (short) 25, (short) 5,
+                        BoardingHouse.ProrationMethod.ACTUAL_CALENDAR_DAYS,
+                        "0900000000"));
 
-        Room room1 = roomService.create(user.getId(), bh.getId(), "P101", "Tang 1", new BigDecimal("3000000"), (short) 2);
-        roomService.create(user.getId(), bh.getId(), "P102", "Tang 1", new BigDecimal("2800000"), (short) 2);
+        Room room1 = roomService.createRoom(
+                user.getId(), bh.getId(),
+                new RoomService.CreateRoomCommand("P101", "Tang 1", new BigDecimal("3000000"), (short) 2));
+        roomService.createRoom(
+                user.getId(), bh.getId(),
+                new RoomService.CreateRoomCommand("P102", "Tang 1", new BigDecimal("2800000"), (short) 2));
 
         ContractService.TenantAccountView tenant = contractService.createTenant(
                 user.getId(),
