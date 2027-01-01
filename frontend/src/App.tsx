@@ -1,29 +1,26 @@
 import { FormEvent, useState } from "react";
 import {
   AuthTokenResponse,
-  UserSummary,
-  fetchMe,
   login,
   logoutSession,
   refreshSession,
   registerLandlord,
 } from "./api";
+import { PropertyDashboard } from "./components/PropertyDashboard";
 
 type Mode = "login" | "register";
 
-// Màn hình chính [M1-01] (Xác thực):
-// - Khi chưa đăng nhập: cho phép chuyển tab Đăng nhập / Đăng ký Chủ trọ.
+// Màn hình chính của ứng dụng:
+// - Khi chưa đăng nhập: hiển thị form Đăng nhập / Đăng ký Chủ trọ [M1-01].
 // - Khi đã đăng nhập: giữ Access Token trong memory (React state, KHÔNG lưu localStorage)
-//   và cung cấp nút kiểm tra /api/v1/auth/me, xoay vòng Refresh Token và Đăng xuất.
+//   và mở trực tiếp không gian Quản lý Khu trọ, Phòng & Biểu giá [M1-02].
 export function App() {
   const [mode, setMode] = useState<Mode>("login");
   const [session, setSession] = useState<AuthTokenResponse | null>(null);
-  const [me, setMe] = useState<UserSummary | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  // Form fields
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [displayName, setDisplayName] = useState("");
@@ -45,30 +42,14 @@ export function App() {
               contactPhone,
             });
       setSession(auth);
-      setMe(auth.user);
       setPassword("");
       setMessage(
         mode === "login"
-          ? "Đăng nhập thành công. Refresh Token đã được lưu trong HttpOnly cookie."
-          : "Đăng ký Chủ trọ thành công (đã tạo đồng thời User & Landlord)."
+          ? "Đăng nhập thành công."
+          : "Đăng ký Chủ trọ thành công."
       );
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Đã có lỗi xảy ra");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleVerifyMe() {
-    if (!session) return;
-    setBusy(true);
-    setError(null);
-    try {
-      const profile = await fetchMe(session.accessToken);
-      setMe(profile);
-      setMessage("JWT hợp lệ — /api/v1/auth/me trả về hồ sơ hiện tại.");
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Không thể kiểm tra /me");
     } finally {
       setBusy(false);
     }
@@ -80,8 +61,7 @@ export function App() {
     try {
       const renewed = await refreshSession();
       setSession(renewed);
-      setMe(renewed.user);
-      setMessage("Đã xoay vòng Refresh Token thành công & cấp Access Token mới.");
+      setMessage("Đã gia hạn phiên & xoay vòng Refresh Token.");
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Refresh thất bại");
     } finally {
@@ -91,12 +71,10 @@ export function App() {
 
   async function handleLogout() {
     setBusy(true);
-    setError(null);
     try {
       await logoutSession();
       setSession(null);
-      setMe(null);
-      setMessage("Đã đăng xuất và thu hồi toàn bộ phiên Refresh Token Family.");
+      setMessage("Đã đăng xuất an toàn.");
     } finally {
       setBusy(false);
     }
@@ -104,17 +82,33 @@ export function App() {
 
   return (
     <main className="page">
-      <header className="hero">
-        <p className="eyebrow">Phase 4 · Milestone 1 (M1-01 Auth &amp; Security)</p>
-        <h1>Smart Boarding House</h1>
-        <p className="subtitle">
-          Xác thực không trạng thái bằng JWT (15 phút) kết hợp xoay vòng Refresh Token
-          lưu dạng băm SHA-256 trong PostgreSQL và phát hiện đánh cắp token.
-        </p>
+      <header className="topbar">
+        <div>
+          <p className="eyebrow">Smart Boarding House · M1-02</p>
+          <h1>Quản lý Nhà trọ Thông minh</h1>
+        </div>
+        {session && (
+          <div className="actions">
+            <span className="muted">
+              {session.user.loginIdentifier} ({session.user.role})
+            </span>
+            <button type="button" onClick={handleRotateRefresh} disabled={busy}>
+              Làm mới phiên
+            </button>
+            <button
+              type="button"
+              className="danger"
+              onClick={handleLogout}
+              disabled={busy}
+            >
+              Đăng xuất
+            </button>
+          </div>
+        )}
       </header>
 
       {!session ? (
-        <section className="card">
+        <section className="card auth-card">
           <div className="tabs">
             <button
               type="button"
@@ -198,39 +192,13 @@ export function App() {
             </button>
           </form>
         </section>
+      ) : session.user.role === "LANDLORD" ? (
+        <PropertyDashboard accessToken={session.accessToken} />
       ) : (
         <section className="card">
-          <h2>Phiên đăng nhập hiện tại</h2>
-          <dl className="status-grid">
-            <div>
-              <dt>Email</dt>
-              <dd>{me?.loginIdentifier}</dd>
-            </div>
-            <div>
-              <dt>Vai trò</dt>
-              <dd className="ok">{me?.role}</dd>
-            </div>
-            <div>
-              <dt>Chế độ</dt>
-              <dd>{me?.isDemo ? "DEMO" : "PRODUCTION"}</dd>
-            </div>
-            <div>
-              <dt>Hạn Access Token</dt>
-              <dd>{session.expiresInSeconds}s</dd>
-            </div>
-          </dl>
-
-          <div className="actions">
-            <button type="button" onClick={handleVerifyMe} disabled={busy}>
-              Kiểm tra /api/v1/auth/me
-            </button>
-            <button type="button" onClick={handleRotateRefresh} disabled={busy}>
-              Xoay vòng Refresh Token
-            </button>
-            <button type="button" className="danger" onClick={handleLogout} disabled={busy}>
-              Đăng xuất
-            </button>
-          </div>
+          <p className="muted">
+            Cổng Người thuê sẽ được mở ở Bước 2 (Hợp đồng &amp; Bàn giao).
+          </p>
         </section>
       )}
 
