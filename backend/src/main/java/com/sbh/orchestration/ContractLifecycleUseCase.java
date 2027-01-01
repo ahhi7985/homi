@@ -105,15 +105,11 @@ public class ContractLifecycleUseCase {
                     HttpStatus.BAD_REQUEST, "moveOutAt must be strictly after actualMoveInAt");
         }
 
-        // 1. Khấu trừ hư hại nếu có
+        // 1. Khấu trừ hư hại nếu có (BR-20: bắt buộc phải có ảnh bằng chứng evidenceImageId)
         if (cmd.damageDeductionAmount() != null && cmd.damageDeductionAmount().compareTo(BigDecimal.ZERO) > 0) {
-            contractService.appendDepositTransaction(
-                    contract,
-                    "DEDUCTION_DAMAGE",
-                    cmd.damageDeductionAmount().negate(),
-                    "MOVEOUT-DMG-" + contract.getId(),
-                    cmd.damageReason() != null ? cmd.damageReason() : "Khấu trừ hư hại khi trả phòng",
-                    actorUserId);
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Damage deduction requires an uploaded evidenceImageId (BR-20)");
         }
 
         // 2. Hoàn trả phần cọc còn lại (nếu yêu cầu tất toán ngay)

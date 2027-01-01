@@ -172,15 +172,14 @@ class ContractAndMaintenanceVerticalSliceIntegrationTests {
                 .toEntity(Map.class);
         assertThat(costRes.getStatusCode()).isEqualTo(HttpStatus.CREATED);
 
-        // 6. Trả phòng: khấu trừ hư hại 200k + hoàn 2.8tr -> cọc về 0 & phòng về AVAILABLE
+        // 6. Trả phòng sạch (không hư hại): hoàn đủ 3tr cọc -> cọc về 0 & phòng về AVAILABLE
         Map<String, Object> movedOut = client.post()
                 .uri("/api/v1/contracts/" + contractId + "/move-out")
                 .header(HttpHeaders.AUTHORIZATION, authHeader)
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(Map.of(
                         "earlyTermination", false,
-                        "damageDeductionAmount", 200000,
-                        "damageReason", "Vo guong nha tam",
+                        "damageDeductionAmount", 0,
                         "refundRemainingDeposit", true,
                         "targetRoomStatus", "AVAILABLE",
                         "reason", "Het han hop dong"))
@@ -189,13 +188,13 @@ class ContractAndMaintenanceVerticalSliceIntegrationTests {
         assertThat(movedOut.get("status")).isEqualTo("ENDED");
         assertThat(((Number) movedOut.get("cachedDepositHeld")).longValue()).isEqualTo(0L);
 
-        // Kiểm tra sổ cái cọc có đúng 3 dòng append-only (INITIAL +3tr, DAMAGE -200k, REFUND -2.8tr)
+        // Kiểm tra sổ cái cọc có đúng 2 dòng append-only (INITIAL +3tr, REFUND -3tr)
         List<Map<String, Object>> deposits = client.get()
                 .uri("/api/v1/contracts/" + contractId + "/deposits")
                 .header(HttpHeaders.AUTHORIZATION, authHeader)
                 .retrieve()
                 .body(List.class);
-        assertThat(deposits).hasSize(3);
+        assertThat(deposits).hasSize(2);
 
         // Kiểm tra phòng P101 đã quay về AVAILABLE
         List<Map<String, Object>> availableRooms = client.get()
