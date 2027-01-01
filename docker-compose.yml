@@ -19,7 +19,7 @@ services:
       retries: 15
 
   minio:
-    image: minio/minio:latest
+    image: pgsty/minio:latest
     container_name: sbh-minio
     restart: unless-stopped
     command: server /data --console-address ":9001"
@@ -38,7 +38,7 @@ services:
       retries: 15
 
   minio-init:
-    image: minio/mc:latest
+    image: pgsty/mc:latest
     container_name: sbh-minio-init
     depends_on:
       minio:
