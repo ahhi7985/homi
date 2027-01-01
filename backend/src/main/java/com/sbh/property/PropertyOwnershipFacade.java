@@ -1,5 +1,6 @@
 package com.sbh.property;
 
+import java.time.Instant;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -69,7 +70,7 @@ public class PropertyOwnershipFacade {
                     HttpStatus.CONFLICT,
                     "Room must be AVAILABLE before activating a contract (current: " + room.getStatus() + ")");
         }
-        room.setStatus(Room.RoomStatus.OCCUPIED);
+        room.changeStatus(Room.RoomStatus.OCCUPIED, Instant.now());
         roomRepository.save(room);
         return new OwnedRoom(room.getId(), room.getBoardingHouseId(), room.getLandlordId(),
                 room.getStatus(), room.isDemo());
@@ -86,7 +87,7 @@ public class PropertyOwnershipFacade {
         }
         Room room = roomRepository.findByIdAndLandlordIdForUpdate(roomId, landlordId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Room not found"));
-        room.setStatus(targetStatus);
+        room.changeStatus(targetStatus, Instant.now());
         roomRepository.save(room);
         return new OwnedRoom(room.getId(), room.getBoardingHouseId(), room.getLandlordId(),
                 room.getStatus(), room.isDemo());
