@@ -1,6 +1,6 @@
 spring:
   application:
-    name: smart-boarding-house
+    name: homi
   threads:
     virtual:
       enabled: true

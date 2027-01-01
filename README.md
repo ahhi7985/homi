@@ -1,6 +1,6 @@
-# Smart Boarding House — Utility Photo Billing & Rental Management MVP
+# Homi — Nền tảng Quản lý Nhà trọ Thông minh & Chốt Điện Nước Vision AI
 
-Hệ thống quản lý nhà trọ quy mô vừa và nhỏ (**5–30 phòng**), tập trung giải quyết bài toán **ghi nhận chỉ số điện/nước bằng hình ảnh tích hợp Vision AI**, **tính hóa đơn tự động chuẩn xác**, **đối soát thanh toán VietQR** và **bảo toàn lịch sử tài chính – kiểm toán (Audit Trail)**.
+**Homi** là hệ thống quản lý vận hành nhà trọ quy mô vừa và nhỏ (**5–30 phòng**), tập trung giải quyết bài toán **ghi nhận chỉ số điện/nước bằng hình ảnh tích hợp Vision AI**, **tính hóa đơn tự động chuẩn xác**, **đối soát thanh toán VietQR** và **bảo toàn lịch sử tài chính – kiểm toán (Audit Trail)**.
 
 ---
 
@@ -10,20 +10,20 @@ Dự án được phát triển theo nguyên tắc: **Business Correctness → A
 
 - [x] **Phase 1 — MVP Scope, Business Specification & State Machines** (`docs/business/`)
 - [x] **Phase 2 — System Architecture & Sensitive Data Decisions** (`docs/architecture/`)
-- [x] **Phase 3 — PostgreSQL ERD & Flyway Migrations** (`docs/database/`, `src/main/resources/db/migration/`)
-- [ ] **Phase 4 — Walking Skeleton & Vertical Slice Development**
-  - [x] Milestone 0: Docker Compose (`PostgreSQL 16` + `MinIO`), Spring Boot `4.1.3` Foundation, React/TS Shell, GitHub Actions CI
-  - [ ] Milestone 1: Authentication, Multi-tenancy, Boarding House, Room, Contract & Maintenance Lifecycle
-  - [ ] Milestone 2: Meter Installation, Photo Upload, Vision AI Adapter, Anomaly & Maker–Checker
-  - [ ] Milestone 3: Immutable Invoicing, Legal Electricity Rules, VietQR Webhook, Credit & Deposit Ledgers
-  - [ ] Milestone 4: Isolated 1-Click Recruiter Demo & End-to-End Security/Financial Verification
+- [x] **Phase 3 — PostgreSQL ERD & Flyway Migrations** (`docs/database/`, `backend/src/main/resources/db/migration/`)
+- [x] **Phase 4 — Walking Skeleton & Full-Stack Implementation (Backend M0–M4 + Frontend Homi)**
+  - [x] Milestone 0: Docker Compose (`PostgreSQL 16` + `pgsty/minio`), Spring Boot `4.1.3` Foundation, React/TS Shell, GitHub Actions CI
+  - [x] Milestone 1: Authentication, Multi-tenancy, Boarding House, Room, Contract, Deposit Ledger & Emergency Maintenance
+  - [x] Milestone 2: Meter Installation & Replacement, SHA-256 Media, Vision AI Outbox, Anomaly & Maker–Checker
+  - [x] Milestone 3: Immutable Invoicing, Legal Electricity Rules, VietQR Payments, CreditLedger, Disputes & Adjustments
+  - [x] Milestone 4: Isolated 1-Click Recruiter Demo (`is_demo = true`) & Full Homi React/TypeScript UI (5F-style Layout)
 
 ---
 
 ## Cấu trúc Thư mục Dự án
 
 ```text
-smart-boarding-house/
+homi/
 ├── backend/              # Java 21 + Spring Boot 4.1.3 (mở bằng IntelliJ IDEA)
 │   ├── pom.xml
 │   └── src/
