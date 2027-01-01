@@ -60,13 +60,13 @@ class ContractAndMaintenanceVerticalSliceIntegrationTests {
 
         // 1. Đăng ký chủ trọ & lấy JWT
         Map<String, Object> regBody = client.post()
-                .uri("/api/v1/auth/register-landlord")
+                .uri("/api/v1/auth/register/landlord")
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(Map.of(
-                        "email", "m1-owner@example.com",
+                        "loginIdentifier", "m1-owner@example.com",
                         "password", "Password123!",
-                        "fullName", "Chu Tro M1",
-                        "phone", "0909000111"))
+                        "displayName", "Chu Tro M1",
+                        "contactPhone", "0909000111"))
                 .retrieve()
                 .body(Map.class);
         String token = (String) regBody.get("accessToken");
@@ -77,7 +77,7 @@ class ContractAndMaintenanceVerticalSliceIntegrationTests {
                 .uri("/api/v1/boarding-houses")
                 .header(HttpHeaders.AUTHORIZATION, authHeader)
                 .contentType(MediaType.APPLICATION_JSON)
-                .body(Map.of("name", "Nha Tro M1", "address", "Da Nang", "billingCycleDay", 1, "paymentDueDays", 5))
+                .body(Map.of("code", "NT-M1", "name", "Nha Tro M1", "address", "Da Nang"))
                 .retrieve()
                 .body(Map.class);
         String bhId = (String) bh.get("id");
