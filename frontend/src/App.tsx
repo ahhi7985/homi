@@ -11,8 +11,8 @@ import { LoginScreen } from "./components/LoginScreen";
 
 /**
  * Component gốc của ứng dụng web Homi:
- * - Tự động thử khôi phục phiên đăng nhập bằng Refresh Token (HttpOnly Cookie) khi tải trang.
- * - Hỗ trợ đăng nhập thường và 1-Click Recruiter Demo (cô lập hoàn toàn `is_demo = true`).
+ * - Tự động khôi phục phiên đăng nhập bằng Refresh Token khi mở lại trang.
+ * - Hỗ trợ đăng nhập chủ trọ thường và 1-Click Dùng thử ngay.
  */
 export function App() {
   const [accessToken, setAccessToken] = useState<string | null>(null);
@@ -27,7 +27,7 @@ export function App() {
         setUser(auth.user);
       })
       .catch(() => {
-        // Chưa đăng nhập hoặc hết phiên -> mở màn hình đăng nhập Homi
+        // Chưa đăng nhập -> mở màn hình đăng nhập Homi
       })
       .finally(() => setBooting(false));
   }, []);
@@ -64,7 +64,7 @@ export function App() {
 
   if (booting) {
     return (
-      <div style={{ minHeight: "100vh", display: "grid", placeItems: "center", color: "var(--text-muted)" }}>
+      <div style={{ minHeight: "100vh", display: "grid", placeItems: "center", color: "var(--text-secondary)" }}>
         Đang khởi động Homi...
       </div>
     );
